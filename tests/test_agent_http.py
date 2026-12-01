@@ -92,7 +92,7 @@ class AgentHTTPTests(unittest.TestCase):
         self.assertEqual(say("Schedule rehearsal on Thursday from ten to eleven.")["status"], "approval_required")
         self.assertFalse(say("Yes")["accepted"])
         review = say("Review pending action")["spoken"]
-        for detail in ("Work", "Rehearsal", "2026-12-03 at 10:00", "2026-12-03 at 11:00"):
+        for detail in ("Work", "Rehearsal", "Thursday, December 03, 2026", "10:00 AM to 11:00 AM"):
             self.assertIn(detail, review)
         self.assertEqual(self.api("/api/workspace")[1]["version"], 0)
         confirm = review.split("To approve, say ")[1].split(".")[0]

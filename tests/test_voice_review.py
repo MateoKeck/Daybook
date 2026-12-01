@@ -79,7 +79,9 @@ class VoiceReviewTests(unittest.TestCase):
         self.addCleanup(self.tools.block.set)
         self.propose()
         phrase = self.offer()
-        self.assertEqual(self.rt.voice("main", phrase)["status"], "processing")
+        receipt = self.rt.voice("main", phrase)
+        self.assertEqual(receipt["status"], "processing")
+        self.assertTrue(receipt["accepted"])
         self.assertFalse(self.rt.voice("main", phrase)["accepted"])
         self.tools.block.set()
         with self.rt._lock("main", timeout=3):
@@ -93,12 +95,20 @@ class VoiceReviewTests(unittest.TestCase):
         self.assertEqual(self.rt.voice("main", "Daybook update?")["spoken"], "Fixture answer.")
         self.assertEqual(self.rt.get("main"), before)
 
+    def test_review_never_repeats_a_model_claim_as_a_pending_action(self):
+        self.rt.model = lambda *_: {"content": "Waiting for confirmation of the email send operation."}
+        self.rt.turn("main", "Prepare the fixture email.")
+        result = self.rt.voice("main", "Review pending action.")
+        self.assertEqual(result["status"], "no_proposal")
+        self.assertNotIn("Confirm Daybook", result["spoken"])
+        self.assertEqual(self.tools.calls, [])
+
     def test_complex_actions_fall_back_and_local_event_includes_full_span(self):
         for args in ({**MAIL, "attachment_path": "brief.docx"}, {**MAIL, "body": "a" * 550},
                      {**MAIL, "body": "First line\nSecond line"}):
             self.assertIsNone(action_details({"name": "email_send", "arguments": args}))
         event = {"title": "Rehearsal", "date": "2026-12-02", "allDay": True, "endDate": "2026-12-05",
                  "scope": "Work", "expected_version": 0}
-        self.assertIn("2026-12-02 through 2026-12-04",
+        self.assertIn("Wednesday, December 02, 2026 through Friday, December 04, 2026",
                       action_details({"name": "local_event_create", "arguments": event}))
         self.assertIsNone(action_details({"name": "book_restaurant", "arguments": {}}))

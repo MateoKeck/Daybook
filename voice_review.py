@@ -1,8 +1,9 @@
 """Deterministic, session-bound review for the Ask Daybook dictation shortcut."""
 import re
+from datetime import date, datetime
 from secrets import randbelow
 from concurrent.futures import Future, TimeoutError as WaitTimeout
-from threading import Thread
+from threading import Event, Thread
 from time import time
 
 from agent_runtime import SessionBusy
@@ -36,12 +37,18 @@ def action_details(pending):
             return None
         try:
             event = event_fields({}, args)
+            start = date.fromisoformat(event["date"]).strftime("%A, %B %d, %Y")
+            if event["allDay"]:
+                last = date.fromisoformat(event["lastDate"]).strftime("%A, %B %d, %Y")
+                when = f"All day on {start}" if start == last else f"All day from {start} through {last}"
+            else:
+                end = date.fromisoformat(event["endDate"]).strftime("%A, %B %d, %Y")
+                begins = datetime.strptime(event["time"], "%H:%M").strftime("%I:%M %p").lstrip("0")
+                ends = datetime.strptime(event["endTime"], "%H:%M").strftime("%I:%M %p").lstrip("0")
+                when = f"On {start} from {begins} to {ends}" if start == end else f"From {start} at {begins} to {end} at {ends}"
+                when += ", local time"
         except (ValueError, TypeError, KeyError, OverflowError):
             return None
-        if event["allDay"]:
-            when = f"All day from {event['date']} through {event['lastDate']}"
-        else:
-            when = f"From {event['date']} at {event['time']} to {event['endDate']} at {event['endTime']}"
         detail = f"Create an event on the {event['scope']} Daybook calendar. Title: {event['title']}. {when}."
         return detail if len(detail) <= 500 else None
     return None
@@ -52,7 +59,7 @@ def latest(state):
     if state["pending"]:
         return response("approval_required", "An action is waiting. Say review pending action to hear the details.")
     if status == "busy":
-        return response(status, "Daybook is still working. Ask for a Daybook update again shortly.")
+        return response(status, "Daybook has a saved request. Ask for another update shortly, or open Assistant to check its status.")
     if status == "ready":
         messages = state["history"]
         if messages and messages[-1]["role"] == "assistant":
@@ -70,7 +77,9 @@ def review(runtime, sid):
             state = runtime._load(sid)
             pending = state["pending"]
             if not pending:
-                return latest(state)
+                if state["status"] == "busy":
+                    return latest(state)
+                return response("no_proposal", "There is no pending action to approve in this conversation.")
             details = action_details(pending)
             if not details:
                 return response("approval_required", FALLBACK)
@@ -97,6 +106,7 @@ def decision(runtime, sid, approve, digits):
     if not re.fullmatch(r"[0-9]+", code):
         return refused
     result = Future()
+    matched = Event()
 
     def apply():
         try:
@@ -108,6 +118,7 @@ def decision(runtime, sid, approve, digits):
                         or grant["expires"] <= time() or not action_details(pending)):
                     result.set_result(refused)
                     return
+                matched.set()
                 runtime._apply_decision(state, pending["id"], approve)
                 spoken = "Decision recorded. Ask for a Daybook update for the result."
                 if state["status"] == "uncertain":
@@ -124,7 +135,9 @@ def decision(runtime, sid, approve, digits):
     try:
         return result.result(timeout=0.75)
     except WaitTimeout:
-        return response("processing", "Daybook is checking your decision. Ask for a Daybook update for the result.")
+        if matched.is_set():
+            return response("processing", "Decision accepted. Ask for a Daybook update for the result.", accepted=True)
+        return response("checking", "Daybook is checking your decision. Ask for a Daybook update for the result.")
 
 
 def control(runtime, sid, text):
