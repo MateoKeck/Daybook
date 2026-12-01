@@ -24,6 +24,30 @@ class ArtifactsTest(unittest.TestCase):
         self.addCleanup(env.stop)
         self.runtime = AgentRuntime(self.root / "sessions.db")
 
+    def test_restaurant_handoff_survives_reopen_without_model_supplied_links(self):
+        from reservation_tools import execute
+        query = {"query": "Noodles & tea", "city": "Test City", "date": "2030-01-02",
+                 "time": "19:00", "party_size": 3}
+        with patch.dict(os.environ, {"DAYBOOK_BOOKING_ENDPOINT": ""}):
+            result = execute("search_restaurants", query)
+        result["url"] = "https://untrusted.invalid/"
+        text = json.dumps(result)
+        receipt = {"role": "tool", "tool_name": "search_restaurants", "outcome": "handoff", "content": text}
+        state = self.runtime._load("main")
+        state["history"] = [{"role": "user", "content": "Find dinner."}, receipt, receipt,
+                            {"role": "assistant", "content": "Finish the search on your phone."},
+                            {"role": "user", "content": "Another question."}]
+        self.runtime._save(state)
+        reopened = AgentRuntime(self.root / "sessions.db").get("main")["messages"]
+        self.assertEqual(reopened[1]["restaurant_searches"], [query])
+        self.assertNotIn("untrusted.invalid", json.dumps(reopened))
+        self.assertNotIn("restaurant_searches", reopened[-1])
+        for bad in ({**receipt, "role": "assistant"}, {**receipt, "tool_name": "file_read"},
+                    {**receipt, "outcome": "failed"}, {**receipt, "content": "{}"},
+                    {**receipt, "content": json.dumps({**result, "status": "confirmed"})}):
+            self.assertFalse(any("restaurant_searches" in item for item in messages([bad])))
+        self.assertEqual(messages([receipt])[0]["restaurant_searches"], [query])
+
     def test_download_from_confirmed_create_only(self):
         args = {"path": "Notes.md", "content": "Coffee ☕\r\n"}
         response = self.runtime.manual("main", "file_create", args)

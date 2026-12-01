@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sqlite3
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, ProxyHandler
 from uuid import UUID, uuid4
 
@@ -106,11 +106,17 @@ def query_fields(args):
                 date=day, time=hour, party_size=party)
 
 
+def search_url(query):
+    term = f"{query['query']} {query['city']}"
+    return "https://www.opentable.com/s/?" + urlencode({
+        "term": term, "dateTime": f"{query['date']}T{query['time']}", "covers": query["party_size"]})
+
+
 def search(base, args):
     query = query_fields(args)
-    handoff = "https://www.opentable.com/metro/san-francisco-restaurants" if query["city"].lower() in {"san francisco", "sf"} else "https://www.opentable.com/"
+    handoff = search_url(query)
     fallback = dict(status="handoff", url=handoff, query=query,
-                    message="Open restaurant search, enter these details, and finish with the restaurant.")
+                    message="Open the OpenTable search in your Daybook conversation to check tables and finish booking.")
     if not base:
         return fallback
     try:
