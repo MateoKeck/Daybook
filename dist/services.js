@@ -186,5 +186,16 @@ window.DaybookServices = (() => {
     }
   }
 
-  return {init, save, weather};
+  async function reloadWorkspace(db) {
+    if (mode !== 'local' || dirty || writing) return;
+    const observed = version;
+    try {
+      const remote = await request('GET');
+      if (dirty || writing || observed !== version || mode !== 'local' || !remote.state || remote.version <= version) return;
+      version = remote.version;
+      write(stampKey, version);
+      restore(db, remote.state);
+    } catch { /* A later refresh or normal sync can retry. */ }
+  }
+  return {init, save, weather, reloadWorkspace};
 })();

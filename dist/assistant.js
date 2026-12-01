@@ -31,14 +31,143 @@ window.DaybookExtra = (() => {
   const inp = (name, value='', type='text', extra='') => '<input name="'+name+'" type="'+type+'" value="'+html(value)+'" '+extra+'>';
   const opt = (value,label,selected) => '<option value="'+html(value)+'" '+(selected?'selected':'')+'>'+html(label)+'</option>';
   const icon = (symbol) => '<span class="dbx-glyph" aria-hidden="true">'+symbol+'</span>';
-  function reply(text) {history().push({role:'assistant',text,time:new Date().toISOString()});saved();}
+  function reply(text) {history().push({role:'assistant',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();}
+  const agentEnabled = () => !!db().status?.assistant?.enabled;
+  const hasTools = () => !!db().status?.backend || agentEnabled();
+  const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
+  let session = null, readPromise = null, agentBusy = false, agentError = '', needsRefresh = false;
+  let composerText = '', dictation = null;
+  const handoffLabels = {email:'Compose email',reservation:'Find a reservation',file:'Edit a text file'};
+  function redrawChat(){
+    if(!inAssistant())return;
+    el().innerHTML=assistant();bind();
+    const log=el().querySelector('.dbx-messages');
+    if(log) log.scrollTop=log.scrollHeight;
+  }
+  function acceptSession(result){
+    if(result?.session_id!=='main' || !Array.isArray(result.messages))throw Error('Daybook received an incomplete conversation. Refresh its status before continuing.');
+    session=result;agentError='';needsRefresh=false;
+  }
+  async function readSession(force=false){
+    if(readPromise)return readPromise;
+    if(agentBusy||(!force&&(session||needsRefresh)))return;
+    readPromise=(async()=>{
+      try{acceptSession(await api('agent?session_id=main'));}
+      catch(error){agentError=error.message;needsRefresh=true;}
+    })();
+    try{await readPromise;}finally{readPromise=null;redrawChat();}
+  }
+  function richText(text){
+    // The model supplies untrusted plain text. Only HTTP(S) links are interactive.
+    return String(text||'').split(/(https?:\/\/[^\s<>"\]]+)/gi).map(part=>{
+      if(!/^https?:\/\//i.test(part))return html(part);
+      const url=part.replace(/[).,;]+$/,'');return '<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer">'+html(url)+'</a>'+html(part.slice(url.length));
+    }).join('');
+  }
+  function toolLabel(name){return String(name||'action').replace(/[_-]+/g,' ');}
+  function approvalBox(){
+    const action=session?.pending;
+    if(!action)return '';
+    return '<section class="dbx-permit" aria-label="Action approval"><small>Approval needed</small><h3>'+html(toolLabel(action.name))+'</h3><pre>'+html(JSON.stringify(action.arguments,null,2))+'</pre><div class="dbx-controls">'+btn('Confirm','agent-confirm','primary','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+btn('Decline','agent-decline','','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+'</div></section>';
+  }
   function assistant() {
-    const transcript = history();
-    return head('Assistant','Plan your day, capture a task, or prepare an action for approval.') +
-      '<section class="dbx-card dbx-chat">'+ (transcript.length ? '<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+ (m.role==='user'?'You':'Daybook')+'</strong><p>'+html(m.text)+'</p></div>').join('')+'</div>' :
+    const model=agentEnabled(), tools=hasTools();
+    const serverMessages=(tools&&session?.messages||[]).filter(m=>['assistant','user'].includes(m.role));
+    const transcript=[], slots=Array.from({length:serverMessages.length+1},()=>[]);
+    for(const message of history())slots[Math.min(serverMessages.length,Math.max(0,message.afterServerMessages||0))].push(message);
+    slots.forEach((local,index)=>{transcript.push(...local);if(serverMessages[index])transcript.push(serverMessages[index]);});
+    const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
+    const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
+    return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
+      (tools?approvalBox():'')+
+      (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
       '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+'</div>'+
-      '<details class="dbx-permission"><summary>Authorize a calendar request up front</summary><p>Give the exact date, times and calendar in one request. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.” Use local, Google or Apple.</p></details><form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="Remind me to pick up groceries tomorrow at 6 pm">'+html(pendingText)+'</textarea></label><button class="dbx-btn primary" '+(sending?'disabled':'')+'>'+ (sending?'Working…':'Send request')+'</button></form></section>';
+      (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
+      (!model?'<details class="dbx-permission"><summary>More actions</summary><div class="dbx-chips">'+Object.entries(handoffLabels).map(([k,v])=>btn(v,'handoff','','data-kind="'+k+'"')).join('')+'</div><p>To authorize a calendar request immediately, include the exact details. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.”</p></details>':'')+
+      '<form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="What would you like to get done?">'+html(composerText)+'</textarea></label><div class="dbx-sendrow">'+btn(dictation?'Stop dictation':'Dictate','dictate')+'<button type="submit" class="dbx-btn primary" '+(sending||agentBusy||model&&locked?'disabled':'')+'>'+ (sending||agentBusy?'Working…':'Send request')+'</button></div></form></section>';
+  }
+  async function agentAction(endpoint,payload){
+    if(agentBusy || sending)return;
+    agentBusy=true;redrawChat();
+    try{
+      acceptSession(await api('agent/'+endpoint,'POST',{session_id:'main',...payload}));
+      if(db().reloadWorkspace)await db().reloadWorkspace();
+    }catch(e){
+      agentError=e.message+' Refresh the conversation status before submitting another action.';
+      needsRefresh=true;
+    }finally{agentBusy=false;redrawChat();}
+  }
+  async function sendAgent(text){
+    if(agentBusy||sending)return;
+    await readSession();
+    if(!inAssistant())return;
+    if(!session || needsRefresh || session.pending || session.status==='busy'){composerText=text;redrawChat();return;}
+    composerText='';
+    await agentAction('turn',{text});
+  }
+  async function chooseTool(){
+    let tools;
+    try{tools=(await api('agent/tools')).tools;}catch(e){notify(e.message);return;}
+    if(!inAssistant()||agentBusy||needsRefresh||session?.pending)return;
+    if(!Array.isArray(tools)||!tools.length){notify('No assistant tools are available.');return;}
+    const picker=field('Action','<select name="tool">'+tools.map(t=>opt(t.name,toolLabel(t.name))).join('')+'</select>');
+    const d=modal('Choose an action',picker+'<p class="dbx-tool-help"></p><div class="dbx-form dbx-tool-inputs"></div><label class="dbx-check"><input name="authorize" type="checkbox"> Authorize this exact action in advance</label><button type="submit" class="dbx-btn primary">Continue</button>',async data=>{
+      const def=tools.find(t=>t.name===data.get('tool')), args={};
+      for(const [name,spec] of Object.entries(def.parameters?.properties||{})){
+        const v=data.get('arg.'+name);
+        if(v===null||v==='')continue;
+        if(spec.type==='array'||spec.type==='object'){
+          try{args[name]=JSON.parse(v);}catch{throw Error('Enter valid JSON for '+toolLabel(name)+'.');}
+        }else args[name]=['number','integer'].includes(spec.type)?Number(v):spec.type==='boolean'?v==='true':v;
+      }
+      if(agentBusy||needsRefresh||session?.pending)throw Error('Check the current conversation before continuing.');
+      if(agentEnabled()&&data.has('authorize')&&def.requires_approval){
+        const action={name:def.name,arguments:args};
+        await agentAction('turn',{text:'Please execute this exact action: '+JSON.stringify(action),preauthorization:action});
+      }else await agentAction('manual',{name:def.name,arguments:args});
+    });
+    const select=d.querySelector('[name=tool]');
+    function inputs(){
+      const def=tools.find(t=>t.name===select.value);
+      d.querySelector('.dbx-tool-help').textContent=def.description||'';d.querySelector('[type=submit]').disabled=def.available===false;
+      d.querySelector('[name=authorize]').checked=false;
+      d.querySelector('.dbx-check').hidden=!agentEnabled()||!def.requires_approval;
+      d.querySelector('.dbx-tool-inputs').innerHTML=Object.entries(def.parameters?.properties||{}).map(([name,spec])=>{
+        const req=(def.parameters.required||[]).includes(name)?'required':'', key='arg.'+html(name);
+        const values=spec.enum||(spec.type==='boolean'?['true','false']:null);
+        const input=values?'<select name="'+key+'" '+req+'><option value="">Choose</option>'+values.map(v=>opt(v,v)).join('')+'</select>':
+          spec.type==='array'||spec.type==='object'?'<textarea name="'+key+'" '+req+' placeholder="Enter JSON"></textarea>':(spec.maxLength||0)>1024?'<textarea name="'+key+'" '+req+' maxlength="'+Number(spec.maxLength)+'"></textarea>':inp(key,'',['number','integer'].includes(spec.type)?'number':'text',req);
+        return field(html(toolLabel(name))+(req?'':' (optional)'),input);
+      }).join('');
+    }
+    select.onchange=inputs;inputs();
+  }
+  function stopDictation(){
+    const rec=dictation;dictation=null;
+    if(rec){rec.onresult=null;rec.onend=null;rec.onerror=null;try{rec.abort();}catch{}}
+  }
+  window.addEventListener('hashchange',stopDictation);
+  function dictate(){
+    const input=el().querySelector('textarea');input.focus();
+    if(dictation){dictation.stop();return;}
+    const Speech=window.SpeechRecognition||window.webkitSpeechRecognition;
+    if(!Speech){notify('Use the microphone on your keyboard or your computer’s dictation shortcut.');return;}
+    const recognizer=new Speech();recognizer.lang=navigator.language;recognizer.interimResults=false;
+    recognizer.onresult=e=>{
+      if(!inAssistant()||dictation!==recognizer)return;
+      const added=Array.from(e.results).slice(e.resultIndex).filter(r=>r.isFinal).map(r=>r[0].transcript).join(' ');
+      const active=el().querySelector('textarea');composerText=[active.value.trim(),added.trim()].filter(Boolean).join(' ').slice(0,4000);active.value=composerText;
+    };
+    recognizer.onerror=()=>notify('Dictation stopped. You can type or use your keyboard microphone.');
+    recognizer.onend=()=>{if(dictation===recognizer){dictation=null;redrawChat();}};
+    try{recognizer.start();dictation=recognizer;el().querySelector('[data-x="dictate"]').textContent='Stop dictation';}
+    catch{notify('Microphone unavailable. Use keyboard dictation or type your request.');}
+  }
+  function handoff(kind,text=''){
+    if(window.DaybookHandoff?.open){window.DaybookHandoff.open(kind,text);return true;}
+    notify('This tool is unavailable in this edition.');return false;
   }
   function addDays(offset) {const d = new Date(day()+'T12:00:00'); d.setDate(d.getDate()+offset);return localDate(d);}
   function localDate(d) {return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
@@ -67,8 +196,11 @@ window.DaybookExtra = (() => {
   }
   async function handleRequest(text) {
     if(sending || !text.trim())return;
-    text=text.trim();pendingText='';sending=true;
-    history().push({role:'user',text,time:new Date().toISOString()});saved();render('assistant');
+    stopDictation();
+    text=text.trim();pendingText='';
+    if(agentEnabled()){await sendAgent(text);return;}
+    composerText='';sending=true;
+    history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
     try {
       if (/^(?:what(?:’s|'s| is)(?: on)? my (?:schedule|day|agenda)(?: today)?|summari[sz]e my day|show (?:me )?my (?:day|schedule))\s*[?.!]?$/i.test(text)){
         const tasks=list('tasks').filter(t=>!t.done&&t.date<=day()).map(t=>t.title);
@@ -89,10 +221,12 @@ window.DaybookExtra = (() => {
         const result=await submitCalendar({provider,operation:'create',payload:{title,date,time,endTime,endDate:date,scope:provider==='google'?'Work':'Personal'},preauthorized:true});
         reply(result.status==='completed'?'Added “'+title+'” to your '+provider+' calendar on '+date+', '+time+'–'+endTime+'.':'Your calendar provider has not confirmed this change. Check Approvals before retrying.');return;
       }
-      let parsed=fallback(text);
-      if(db().status?.assistant?.enabled) {
-        try {const ai=await api('assistant','POST',{text,date:day(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});if(parsed.intent==='unknown'||parsed.intent===ai.intent)parsed={...parsed,...ai};}
-        catch { /* Explicit local commands remain available when the model is offline. */ }
+      const parsed=fallback(text);
+      const kind=parsed.intent==='message'?'email':parsed.intent==='reservation'?'reservation':/^(?:open|edit|create|export|write|update)\s+(?:(?:a|the|my)\s+)?(?:text\s+)?file\b/i.test(text)?'file':'';
+      if(kind && window.DaybookHandoff?.open){
+        reply('You can continue in the '+({email:'email composer',file:'file editor',reservation:'reservation search'})[kind]+'.');
+        if(inAssistant())handoff(kind,text);
+        return;
       }
       const scope=/\bwork\b/i.test(text)?'Work':'Personal';
       if(['task','reminder'].includes(parsed.intent)) {
@@ -135,7 +269,7 @@ window.DaybookExtra = (() => {
       const key='data-id="'+html(r.id)+'" data-remote="'+(r.remote?'1':'0')+'"';
       return '<article class="dbx-card dbx-row"><div><small>'+html(labels[r.action?.operation||r.operation||r.kind]||'Action')+' · '+html(r.status)+'</small><h3>'+html(titleFor(r))+'</h3>'+reviewDetails(r)+'</div><div class="dbx-controls">'+(r.status==='pending'?btn('Confirm','confirm','primary',key)+btn('Cancel','cancel','',key):r.status==='draft'?btn('Dismiss','cancel','',key):'')+'</div></article>';
     });
-    return head('Approvals','Check the details before your assistant makes a change.')+ (transient?'<p role="status" class="dbx-note">'+html(transient)+'</p>':'')+(cards.join('')||'<div class="dbx-card dbx-empty">'+icon('✓')+'<h2>You’re all caught up</h2><p>Calendar changes and requests that need your attention will appear here.</p></div>');
+    return head('Approvals','Check the details before your assistant makes a change.')+(hasTools()?'<div class="dbx-card dbx-row"><div><h3>Assistant actions</h3><p>View proposed actions and approve them in the conversation.</p></div>'+btn('Open conversation','open-chat')+'</div>':'')+ (transient?'<p role="status" class="dbx-note">'+html(transient)+'</p>':'')+(cards.join('')||'<div class="dbx-card dbx-empty">'+icon('✓')+'<h2>You’re all caught up</h2><p>Calendar changes and requests that need your attention will appear here.</p></div>');
   }
   function reviewCount(){return [...queue(),...remoteRows].filter(r=>['pending','draft'].includes(r.status)).length;}
   function localApply(row) {
@@ -229,6 +363,7 @@ window.DaybookExtra = (() => {
     return head('Connections','Manage the calendars, apps, and agents in your workspace.')+'<h2 class="dbx-group">Calendars</h2>'+
       integrations.map(([id,name,help,glyph])=>'<section class="dbx-card dbx-row"><div class="dbx-logo '+id+'">'+glyph+'</div><div class="dbx-fill"><h3>'+name+'</h3><p>'+help+'</p></div>'+btn(names.includes(id)?'Configured':'Set up','setup','','data-provider="'+id+'"')+'</section>').join('')+
       '<h2 class="dbx-group">Assistant model</h2><section class="dbx-card dbx-row"><div class="dbx-logo">✳</div><div class="dbx-fill"><h3>'+html(db().status?.assistant?.enabled?db().status.assistant.model:'Built-in commands')+'</h3><p>'+ (db().status?.assistant?.enabled?'Local Ollama model configured':'Add a local Ollama model for free-form requests.')+'</p></div>'+btn('Setup details','model')+'</section>'+
+      '<div class="dbx-card dbx-row"><div class="dbx-fill"><h3>Setup guides</h3><p>Connect email and files, or dictate requests from your wrist.</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/TOOLS.md" target="_blank" rel="noopener noreferrer">Email &amp; files</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/WATCH.md" target="_blank" rel="noopener noreferrer">Apple Watch voice</a></div>'+
       '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
   }
   function info(title,markup){
@@ -249,11 +384,22 @@ window.DaybookExtra = (() => {
   }
   function bind(){
     const pane=el();
+    const textarea=pane.querySelector('#dbx-compose textarea');
+    if(textarea)textarea.oninput=()=>{composerText=textarea.value;};
     pane.querySelector('#dbx-compose')?.addEventListener('submit',e=>{e.preventDefault();handleRequest(new FormData(e.target).get('text'));});
     pane.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{
       const action=b.dataset.x;
-      if(action==='example'){const t=pane.querySelector('textarea');t.value=b.dataset.value;t.focus();}
+      if(action==='example'){const t=pane.querySelector('textarea');t.value=b.dataset.value;composerText=t.value;t.focus();}
       if(action==='confirm'||action==='cancel'){b.disabled=true;changeStatus(b.dataset.id,b.dataset.remote==='1',action==='confirm');}
+      if(action==='dictate')dictate();
+      if(action==='open-chat')nav('assistant');
+      if(action==='handoff')handoff(b.dataset.kind,composerText);
+      if(action==='agent-refresh')readSession(true);
+      if(action==='agent-resume'&&!agentBusy&&!needsRefresh)agentAction('resume',{});
+      if(action==='agent-tool')chooseTool();
+      if(action==='agent-confirm'||action==='agent-decline'){
+        if(!needsRefresh&&!agentBusy&&session?.pending?.id===b.dataset.id)agentAction('decide',{approval_id:b.dataset.id,approve:action==='agent-confirm'});
+      }
       if(action==='setup')setup(b.dataset.provider);
       if(action==='model')info('Local assistant model','<p>Install Ollama on the same computer as Daybook. Download a model, then start the local server with its name.</p><code>ollama pull llama3.2</code><code>DAYBOOK_OLLAMA_MODEL=llama3.2 python server.py</code><p>Calendar changes still go through your approval settings.</p>');
       if(action==='add-agent')addAgent();
@@ -261,7 +407,7 @@ window.DaybookExtra = (() => {
     });
   }
   function ask(text=''){
-    if(sending){notify('Your assistant is finishing the current request.');return;}
+    if(sending||agentBusy){notify('Your assistant is finishing the current request.');return;}
     pendingText=String(text||'').trim();nav('assistant');
     if(!pendingText)setTimeout(()=>el()?.querySelector('textarea')?.focus(),0);
   }
@@ -270,6 +416,7 @@ window.DaybookExtra = (() => {
     if(view==='assistant'){
       const request=pendingText;pendingText='';pane.innerHTML=assistant();
       if(request){handleRequest(request);return;}
+      if(hasTools()&&!session&&!readPromise&&!needsRefresh)readSession();
     }
     if(view==='connections')pane.innerHTML=connections();
     if(view==='approvals'){

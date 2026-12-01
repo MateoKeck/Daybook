@@ -1,8 +1,10 @@
 # Daybook
 
-Daybook brings your work and personal calendar, daily tasks, reminders, weather and assistant requests into one mobile-friendly workspace. Run it on your own computer. The core app uses Python 3.10+ and a browser, with no build step or ChatGPT account required.
+A personal executive assistant you can run on your own computer and use from your phone. One conversation can combine tools and carry results from one step to the next. For example, ask it to find a brief in your shared folder, turn it into a one-page Word document, and draft an email to a contact. You can review the proposed file and recipient on your phone before anything changes or goes out.
 
-## Start on your computer
+## Start
+
+With Python 3.10 or newer:
 
 ```sh
 git clone https://github.com/MateoKeck/Daybook.git
@@ -10,31 +12,42 @@ cd Daybook
 python3 server.py
 ```
 
-Open **http://localhost:8765**. The initial view includes a clearly labeled sample day. Choose **Remove samples** for an empty workspace, then **Add new** to enter your first task or event.
+Open **http://localhost:8765**. The initial Today screen contains sample data. Choose **Remove samples**, then **Add new** to start your own day. The daily view combines your calendar, tasks, reminders and forecast. Weather defaults to San Francisco and can use the browser's location.
 
-## Use the same workspace on your phone
+**For open-ended conversation**, install [Ollama](https://ollama.com/) on the same computer, run a model that supports tools, and restart Daybook with the model name. For example, with Ollama running:
 
-Follow [the phone setup guide](PHONE.md) to open the app through a private HTTPS address. Both devices share the workspace stored on your computer. Keep the computer awake and the server running. Reload on a second device to pick up edits. If concurrent changes conflict, Daybook keeps a recovery copy in the losing browser’s local storage.
+```sh
+ollama pull llama3.2
+DAYBOOK_OLLAMA_MODEL=llama3.2 python3 server.py
+```
 
-## Calendar and assistant setup
+Open **Assistant**, type a request or choose **Dictate**. The conversation persists across sessions. When the assistant needs to send, book, or modify a file or calendar, it shows the proposed arguments. You can approve, decline, or use **Choose an action** to authorize specified details upfront. If a provider times out after a submission, check the destination before retrying. Without a model, built-in commands and the local tool picker remain available.
 
-- [Connect Google Calendar and Apple iCloud Calendar](CALENDARS.md). You can select one calendar from each service. The setup guide covers credentials, calendar selection, permissions and recurring-event limits.
-- **Assistant** supports built-in commands such as “Remind me to pick up groceries tomorrow at 6 pm” or “What is on my schedule today?” Timed reminders appear while the app is open.
-- **Approvals** holds proposed calendar changes. Review the details, then confirm or cancel. To authorize a specific calendar action at the outset, use the exact-action checkbox or the explicit scheduling command shown in Assistant.
-- **Optional local AI** uses an installed Ollama model. Start Ollama, run `ollama pull llama3.2`, then start Daybook with `DAYBOOK_OLLAMA_MODEL=llama3.2 python3 server.py` in a macOS or Linux shell. The model interprets requests. The action layer handles approvals.
-- **Apps & agents** keeps links to your tools. Messaging, reservations and payments currently produce drafts for review. Live execution requires additional provider integrations.
-- **Weather** uses Open-Meteo and defaults to San Francisco. Choose **Use my location** to request weather for your device location.
+## Connect your devices and apps
 
-## Data and hosting
+| What you want to do | Setup and limits |
+|---|---|
+| Use the same workspace on your phone and computer | [Private phone setup](PHONE.md). The computer hosts the workspace and must stay awake. |
+| Speak a request to Siri | [iPhone and Apple Watch shortcut](WATCH.md). The shortcut posts to the same conversation and reads the reply. Your device needs to reach the private server. |
+| Combine work and personal calendars | [Google and Apple iCloud Calendar](CALENDARS.md). Choose one calendar per provider. Local events work immediately. |
+| Look up a contact, read an email, or send a message | [Mail, contacts, and files](TOOLS.md). IMAP reading and SMTP sending use accounts you configure. Without a mail account, prepare an unsent draft. |
+| Use Apple Mail or an existing Mac shortcut | [Mac tools](MAC.md). Opt in on the Mac that runs Daybook. |
+| Read, revise, or create a document | Share a dedicated folder with the server. [Text file setup](TOOLS.md) and [Word and Excel setup](OFFICE.md). |
+| Reserve a restaurant table | [Restaurant connections](RESERVATIONS.md). With an authorized booking service, Daybook can check offers and book a specific table after approval. Otherwise it opens a booking service for you to finish. A booking requires a confirmation receipt. |
+| Add another app or agent | [Custom tools](EXTENSIONS.md). Register a fixed operator-owned endpoint and typed inputs. It becomes available to the same conversation. |
 
-The local Python server stores workspace data and calendar action receipts in SQLite under `~/.daybook`. Calendar credentials live separately under `~/.config/daybook`. The browser caches workspace data on each device. Back up those directories privately. Public source contains only software and fictitious sample items.
+## Data
 
-The `dist/` directory can also run on static HTTPS hosting. Static hosting supports browser-local tasks, schedules, requests, reviews and weather. Each browser has its own workspace there. Use the Python server for connected calendars, durable shared state and the optional local model.
+Workspace state, approvals, and conversations are saved locally under `~/.daybook`. Calendar credentials live under `~/.config/daybook`. Your browser caches workspace data on each device. Back up the directories privately. Public source includes fictitious sample items. Set `DAYBOOK_TIMEZONE` to your IANA timezone if the host uses a different one.
 
-## Verify
+You can also host `dist/` as a static site. The static edition supports a browser-local workspace, voice capture where available, built-in commands, email and reservation handoffs, and editing a selected text file. Connected accounts, shared conversation history and multi-tool reasoning require the Python server. Timed task reminders alert while the app is open.
+
+## Development
+
+The Python HTTP server serves a buildless HTML/JS frontend. The assistant runtime in `agent_runtime.py` runs the tool loop and persists decisions. `assistant_tools.py` supplies capabilities from configured adapters.
 
 ```sh
 python3 -m unittest discover -s tests -v
 ```
 
-Daybook is licensed under [Apache License 2.0](LICENSE).
+Tests exercise workflows with temporary files, simulated model replies and provider fixtures. Live provider tests require your accounts and devices. Licensed under [Apache 2.0](LICENSE).

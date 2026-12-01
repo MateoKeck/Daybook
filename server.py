@@ -9,7 +9,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -277,6 +277,22 @@ class Handler(SimpleHTTPRequestHandler):
         try:
             self.check_origin(method in {"POST", "PUT"})
             url = urlsplit(self.path)
+            if method == "GET" and url.path == "/api/agent/artifact":
+                from artifact_api import download
+                params = parse_qs(url.query)
+                try:
+                    filename, content = download(self.server.agent, params.get("session_id", ["main"])[0],
+                                                 int(params.get("item", [""])[0]))
+                except (ValueError, LookupError, OSError) as exc:
+                    raise Problem("This output is missing or has changed. Request a fresh copy.", 404) from exc
+                self.send_response(200)
+                self.send_header("Content-Type", "application/octet-stream")
+                self.send_header("Content-Disposition", "attachment; filename*=UTF-8''" + quote(filename, safe=""))
+                self.send_header("Content-Length", str(len(content)))
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(content)
+                return
             if method == "GET" and not url.path.startswith("/api/"):
                 return super().do_GET()
             if method == "GET":
@@ -325,7 +341,45 @@ class Handler(SimpleHTTPRequestHandler):
     def do_POST(self):
         self.dispatch("POST")
 
+    def agent_reply(self, result):
+        """Return a short speech response alongside the full phone conversation."""
+        status = result.get("status")
+        if status == "approval_required":
+            name = result["pending"]["name"].replace("_", " ")
+            spoken = f"Your {name} action is ready for review. Open Daybook on your phone to check the details."
+        elif status == "ready":
+            spoken = next((item["content"] for item in reversed(result["messages"])
+                           if item["role"] == "assistant"), "Ready.")
+        else:
+            spoken = result.get("detail") or "Open Daybook to check the request."
+        return {**result, "spoken": spoken[:800]}
+
+    def agent_post(self, path, body):
+        runtime = self.server.agent
+        sid = body.get("session_id", "main")
+        try:
+            if path == "/api/agent/turn":
+                result = runtime.turn(sid, body.get("text"), body.get("preauthorization"))
+            elif path == "/api/agent/decide":
+                result = runtime.decide(sid, body.get("approval_id"), body.get("approve"))
+            elif path == "/api/agent/resume":
+                result = runtime.resume(sid)
+            elif path == "/api/agent/manual":
+                result = runtime.manual(sid, body.get("name"), body.get("arguments"))
+            else:
+                raise Problem("This endpoint was not found.", 404)
+        except (ValueError, TypeError) as exc:
+            raise Problem(str(exc)) from exc
+        return self.agent_reply(result)
+
     def api_get(self, path, params):
+        if path == "/api/agent/tools":
+            return {"tools": self.server.agent.registry.definitions()}
+        if path == "/api/agent":
+            try:
+                return self.agent_reply(self.server.agent.get(params.get("session_id", ["main"])[0]))
+            except ValueError as exc:
+                raise Problem(str(exc)) from exc
         if path == "/api/workspace":
             return self.server.queue.workspace()
         if path == "/api/status":
@@ -348,6 +402,8 @@ class Handler(SimpleHTTPRequestHandler):
         raise Problem("This endpoint was not found.", 404)
 
     def api_post(self, path, body):
+        if path.startswith("/api/agent/"):
+            return self.agent_post(path, body)
         if path == "/api/assistant":
             return assistant(body)
         queue = self.server.queue
@@ -380,7 +436,9 @@ def main():
     os.umask(0o077)
     APP_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
+        from agent_runtime import AgentRuntime
         server.queue = ActionQueue(APP_HOME / "actions.sqlite3")
+        server.agent = AgentRuntime(APP_HOME / "assistant.sqlite3")
         print(f"Open Daybook at http://localhost:{server.server_port}", flush=True)
         try:
             server.serve_forever()

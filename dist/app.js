@@ -57,12 +57,12 @@ function render(){
 }
 async function refresh(date=today()){
  const seq=++request;
- try{let a=await fetch('/api/status',{cache:'no-store'});if(!a.ok)return;DB.status=await a.json();DB.status.backend=Array.isArray(DB.status.connections);if(!DB.status.connections?.some(c=>c.connected))return;
+ try{let a=await fetch('/api/status',{cache:'no-store'});if(!a.ok)return;DB.status=await a.json();DB.status.backend=Array.isArray(DB.status.connections);if(['assistant','connections','approvals'].includes(view)&&!document.querySelector('dialog[open]')&&!document.activeElement?.matches('textarea,input'))render();if(!DB.status.connections?.some(c=>c.connected))return;
  let start=new Date(date+'T12:00:00'),end=new Date(start);start.setDate(start.getDate()-7);end.setDate(end.getDate()+8);
  let r=await fetch('/api/events?'+new URLSearchParams({start:localDate(start),end:localDate(end),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone}));if(!r.ok)throw Error();let info=await r.json();if(seq!==request)return;
  DB.remoteEvents=info.events.map(e=>{let a=new Date(e.start),b=new Date(e.end),t=d=>String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');return {...e,provider:e.calendar||e.provider,date:e.allDay?e.start.slice(0,10):localDate(a),lastDate:localDate(new Date((e.allDay?new Date(e.end.slice(0,10)+'T00:00:00'):b).getTime()-1)),time:e.allDay?'':t(a),endTime:e.allDay?'':t(b),scope:/work/i.test(e.scope)?'Work':'Personal'};});if(info.errors?.length)toast('Some calendars could not refresh. Check Apps & agents.');if(view==='today'||view==='calendar')render();
  }catch{/* A static deployment has no calendar server. */}}
-const DB=window.DB={state,save,render,navigate,today,uid,toast,modal,close,taskRows,eventRows,eventsOn,refresh,remoteEvents:[],status:{connections:[]},updateWeather(){if($('#weather'))$('#weather').innerHTML=weatherHTML();}};
+const DB=window.DB={state,save,render,navigate,reloadWorkspace:()=>DaybookServices.reloadWorkspace(DB),today,uid,toast,modal,close,taskRows,eventRows,eventsOn,refresh,remoteEvents:[],status:{connections:[]},updateWeather(){if($('#weather'))$('#weather').innerHTML=weatherHTML();}};
 function search(){modal('Search workspace','<label>Search tasks and events<input id="q" autofocus type="search" placeholder="Search by title"></label><div id="results"></div>');function update(){let q=$('#q').value.trim().toLowerCase(),ts=state.tasks.filter(t=>t.title.toLowerCase().includes(q)).slice(0,7),es=[...state.events,...DB.remoteEvents].filter(e=>e.title.toLowerCase().includes(q)).slice(0,7);$('#results').innerHTML=taskRows(ts)+eventRows(es)||'<p class="empty">No matches.</p>';}$('#q').oninput=update;update();}
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-nav],[data-act]');if(!b)return;if(b.dataset.nav){navigate(b.dataset.nav);return;}let act=b.dataset.act,id=b.dataset.id,task=state.tasks.find(t=>t.id===id);
