@@ -1,0 +1,284 @@
+/* The assistant stores local work in this browser. Provider changes pass through
+   the same scoped review flow whether they originate in chat or the calendar. */
+window.DaybookExtra = (() => {
+  const el = () => document.getElementById('content');
+  const html = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const db = () => window.DB;
+  const state = () => db().state;
+  const saved = () => db().save();
+  const notify = message => db().toast(message);
+  const day = () => db().today();
+  const uid = () => db().uid();
+  const list = name => state()[name] || (state()[name] = []);
+  const connected = () => (db().status?.connections || []).filter(c => c.connected);
+  const history = () => list('assistantHistory');
+  const queue = () => list('assistantDrafts');
+  let current = '', pendingText = '', transient = '', remoteRows = [], generation = 0, sending = false;
+  function nav(view) {
+    if (db().navigate) db().navigate(view);
+    else render(view);
+  }
+  async function api(path, method = 'GET', body) {
+    const response = await fetch('/api/' + path, {method, headers:body ? {'Content-Type':'application/json'} : {}, body:body ? JSON.stringify(body) : undefined});
+    let data;
+    try { data = await response.json(); } catch { throw Error('Start the Daybook local server to use connected accounts.'); }
+    if (!response.ok) throw Error(data.error || 'The local server could not finish that request.');
+    return data;
+  }
+  const head = (title, hint) => '<header class="dbx-head"><h1>'+html(title)+'</h1><p>'+html(hint)+'</p></header>';
+  const btn = (label, action, style='', extra='') => '<button type="button" class="dbx-btn '+style+'" data-x="'+action+'" '+extra+'>'+html(label)+'</button>';
+  const field = (label, input) => '<label class="dbx-field">'+label+input+'</label>';
+  const inp = (name, value='', type='text', extra='') => '<input name="'+name+'" type="'+type+'" value="'+html(value)+'" '+extra+'>';
+  const opt = (value,label,selected) => '<option value="'+html(value)+'" '+(selected?'selected':'')+'>'+html(label)+'</option>';
+  const icon = (symbol) => '<span class="dbx-glyph" aria-hidden="true">'+symbol+'</span>';
+  function reply(text) {history().push({role:'assistant',text,time:new Date().toISOString()});saved();}
+  function assistant() {
+    const transcript = history();
+    return head('Assistant','Plan your day, capture a task, or prepare an action for approval.') +
+      '<section class="dbx-card dbx-chat">'+ (transcript.length ? '<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+ (m.role==='user'?'You':'Daybook')+'</strong><p>'+html(m.text)+'</p></div>').join('')+'</div>' :
+      '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
+      '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+'</div>'+
+      '<details class="dbx-permission"><summary>Authorize a calendar request up front</summary><p>Give the exact date, times and calendar in one request. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.” Use local, Google or Apple.</p></details><form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="Remind me to pick up groceries tomorrow at 6 pm">'+html(pendingText)+'</textarea></label><button class="dbx-btn primary" '+(sending?'disabled':'')+'>'+ (sending?'Working…':'Send request')+'</button></form></section>';
+  }
+  function addDays(offset) {const d = new Date(day()+'T12:00:00'); d.setDate(d.getDate()+offset);return localDate(d);}
+  function localDate(d) {return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');}
+  function readDate(text) {
+    const iso=text.match(/\b(\d{4}-\d{2}-\d{2})\b/);
+    if (iso) return iso[1];
+    if (/\btomorrow\b/i.test(text)) return addDays(1);
+    const days=['sunday','monday','tuesday','wednesday','thursday','friday','saturday'];
+    const weekday=days.findIndex(d=>new RegExp('\\b'+d+'\\b','i').test(text));
+    return weekday<0 ? day() : addDays((weekday-new Date(day()+'T12:00:00').getDay()+7)%7 || 7);
+  }
+  function readTime(text) {
+    const m=text.match(/\b(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)\b/i)||text.match(/\bat\s+(\d{1,2}):(\d{2})\b/i);
+    if(!m) return '';
+    let hour=Number(m[1]);
+    if ((m[3] && (hour<1||hour>12)) || hour>23 || Number(m[2]||0)>59) return '';
+    if(m[3])hour=hour%12+(m[3].toLowerCase()==='pm'?12:0);
+    return String(hour).padStart(2,'0')+':'+(m[2]||'00');
+  }
+  function fallback(text) {
+    const tests=[['payment',/^(pay|buy|purchase|spend|order)\b/i],['message',/^(send|message|email|text|reply)\b/i],['reservation',/^(reserve|book|make a reservation)\b/i],['calendar',/^(schedule|add an? event|block time|create an? event)\b/i],['reminder',/^remind me(?: to)?\s+/i],['task',/^(?:add (?:a )?(?:task|to-do)|task|to-do|todo|remember to)\s*[: ]\s*/i]];
+    const hit=tests.find(([,re])=>re.test(text));
+    if(!hit)return {intent:'unknown'};
+    const title=text.replace(hit[1],'').replace(/(?:\s+(?:today|tomorrow|on \d{4}-\d{2}-\d{2}|(?:on )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))|\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[.!]?$/ig,'').replace(/\s+(?:today|tomorrow)\s*$/i,'').trim()||text;
+    return {intent:hit[0],title,date:readDate(text),time:readTime(text)};
+  }
+  async function handleRequest(text) {
+    if(sending || !text.trim())return;
+    text=text.trim();pendingText='';sending=true;
+    history().push({role:'user',text,time:new Date().toISOString()});saved();render('assistant');
+    try {
+      if (/^(?:what(?:’s|'s| is)(?: on)? my (?:schedule|day|agenda)(?: today)?|summari[sz]e my day|show (?:me )?my (?:day|schedule))\s*[?.!]?$/i.test(text)){
+        const tasks=list('tasks').filter(t=>!t.done&&t.date<=day()).map(t=>t.title);
+        const events=list('events').filter(e=>e.date===day()).map(e=>[e.time,e.title].filter(Boolean).join(' '));
+        let providerNotice='';
+        if(connected().length) {
+          try {const result=await api('events?start='+day()+'&end='+addDays(1));events.push(...result.events.map(e=>[e.allDay?'All day':new Date(e.start).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'}),e.title].join(' ')));if(result.errors?.length)providerNotice=' Some connected calendars could not refresh.';}catch {providerNotice=' Connected calendar events could not refresh.';}
+        }
+        reply('Today’s calendar: '+(events.join(' · ')||'No events')+'.\nTasks due: '+(tasks.join(' · ')||'None')+'.'+providerNotice);return;
+      }
+      // Only this fully specified command grants permission directly from chat.
+      // Vague or model-inferred approval always opens the event details instead.
+      const direct=text.match(/^schedule\s+(.{1,240}?)\s+on\s+(\d{4}-\d{2}-\d{2})\s+from\s+([01]\d|2[0-3]):([0-5]\d)\s+to\s+([01]\d|2[0-3]):([0-5]\d)\s+on\s+(?:my\s+)?(local|google|apple)\s+calendar[,.]?\s+(?:go ahead|execute now|without asking)[.!]?$/i);
+      if(direct){
+        const [,title,date,sh,sm,eh,em,target]=direct, provider=target.toLowerCase(), time=sh+':'+sm,endTime=eh+':'+em;
+        const valid=new Date(date+'T12:00:00');
+        if(!Number.isFinite(valid.getTime())||localDate(valid)!==date||endTime<=time){reply('Please give a valid date and an end time later than the start.');return;}
+        const result=await submitCalendar({provider,operation:'create',payload:{title,date,time,endTime,endDate:date,scope:provider==='google'?'Work':'Personal'},preauthorized:true});
+        reply(result.status==='completed'?'Added “'+title+'” to your '+provider+' calendar on '+date+', '+time+'–'+endTime+'.':'Your calendar provider has not confirmed this change. Check Approvals before retrying.');return;
+      }
+      let parsed=fallback(text);
+      if(db().status?.assistant?.enabled) {
+        try {const ai=await api('assistant','POST',{text,date:day(),timezone:Intl.DateTimeFormat().resolvedOptions().timeZone});if(parsed.intent==='unknown'||parsed.intent===ai.intent)parsed={...parsed,...ai};}
+        catch { /* Explicit local commands remain available when the model is offline. */ }
+      }
+      const scope=/\bwork\b/i.test(text)?'Work':'Personal';
+      if(['task','reminder'].includes(parsed.intent)) {
+        const date=parsed.date||day(), time=parsed.time||'';
+        list('tasks').push({id:uid(),title:parsed.title||text,date,scope,done:false,time,kind:parsed.intent});saved();
+        reply((parsed.intent==='reminder'?'Reminder':'Task')+' added for '+date+(time?' at '+time:'')+' · '+(parsed.title||text));return;
+      }
+      if(parsed.intent==='calendar'){
+        reply('Check the event details and choose a calendar. You can send it for approval or authorize this exact change now.');
+        sending=false;
+        if(location.hash!=='#assistant'){reply('Return to Assistant and submit the event request again to open its details.');return;}
+        render('assistant');
+        const start=parsed.start?new Date(parsed.start):null;
+        const time=parsed.time || (start&&!isNaN(start)?start.toTimeString().slice(0,5):'');
+        eventForm({title:parsed.title||text,date:parsed.date || (start&&!isNaN(start)?localDate(start):day()),time,scope},'create');return;
+      }
+      if(['reservation','payment','message'].includes(parsed.intent)){
+        queue().push({id:uid(),kind:parsed.intent,title:text,status:'draft',createdAt:new Date().toISOString()});saved();
+        reply('Saved your '+parsed.intent+' request in Approvals. It needs a connected execution service before it can be carried out.');return;
+      }
+      reply('I can capture a task, set a reminder, prepare an event, or summarize today. Try “Remind me to buy groceries tomorrow at 6 pm.”');
+    } catch(e) {reply(e.message||'The request could not be completed.');} finally {sending=false;if(location.hash==='#assistant'&&current==='assistant'&&!document.querySelector('.dbx-dialog[open]'))render('assistant');}
+  }
+  const summary = r => {
+    const a=r.action||r.payload||r;
+    if(!r.operation&&!a.operation)return '';
+    return [a.calendar||r.provider||'local',a.date||a.start,a.time,a.endTime?'to '+a.endTime:a.end?'to '+a.end:'',a.scope].filter(Boolean).join(' · ');
+  };
+  function reviewDetails(row){
+    const details=summary(row);
+    const before=row.original&&row.operation==='update'?'Previously: '+[row.original.title,row.original.date,row.original.time,row.original.endTime].filter(Boolean).join(' · '):'';
+    const receipt=row.receipt?.message||(row.status==='uncertain'?'Check the provider before submitting another request.':'');
+    return [details,before,receipt,row.status==='draft'?'Saved only. An execution service is required.':''].filter(Boolean).map(t=>'<p>'+html(t)+'</p>').join('');
+  }
+  const titleFor = r => r.action?.title || r.payload?.title || r.title || (r.action?.operation==='delete'?'Remove event':'Calendar change');
+  const labels = {create:'Add event',update:'Change event',delete:'Remove event',message:'Message',reservation:'Reservation',payment:'Payment'};
+  function approvals(){
+    const rows=[...remoteRows.map(r=>({...r,remote:true})),...queue()].sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+    const cards=rows.map(r=>{
+      const key='data-id="'+html(r.id)+'" data-remote="'+(r.remote?'1':'0')+'"';
+      return '<article class="dbx-card dbx-row"><div><small>'+html(labels[r.action?.operation||r.operation||r.kind]||'Action')+' · '+html(r.status)+'</small><h3>'+html(titleFor(r))+'</h3>'+reviewDetails(r)+'</div><div class="dbx-controls">'+(r.status==='pending'?btn('Confirm','confirm','primary',key)+btn('Cancel','cancel','',key):r.status==='draft'?btn('Dismiss','cancel','',key):'')+'</div></article>';
+    });
+    return head('Approvals','Check the details before your assistant makes a change.')+ (transient?'<p role="status" class="dbx-note">'+html(transient)+'</p>':'')+(cards.join('')||'<div class="dbx-card dbx-empty">'+icon('✓')+'<h2>You’re all caught up</h2><p>Calendar changes and requests that need your attention will appear here.</p></div>');
+  }
+  function reviewCount(){return [...queue(),...remoteRows].filter(r=>['pending','draft'].includes(r.status)).length;}
+  function localApply(row) {
+    const events=list('events'), p=row.payload, index=events.findIndex(e=>e.id===p.id);
+    if(row.operation==='create'){events.push({...p,id:uid()});}
+    else {
+      if(index<0)throw Error('This event is no longer available.');
+      if(row.original && ['title','date','time','endTime','scope'].some(k=>(events[index][k]||'')!==(row.original[k]||'')))throw Error('This event changed. Cancel this request and review its current details.');
+      if(row.operation==='delete')events.splice(index,1);
+      else events[index]={...events[index],...p,sample:false};
+    }
+    row.status='completed';saved();
+  }
+  async function changeStatus(id,remote,confirm) {
+    try {
+      if(remote){const updated=await api('actions/'+encodeURIComponent(id)+(confirm?'/confirm':'/cancel'),'POST',{});remoteRows=remoteRows.map(r=>r.id===id?updated:r);if(updated.status==='completed'&&db().refresh)await db().refresh();}
+      else {const row=queue().find(r=>r.id===id);if(!row||!['pending','draft'].includes(row.status))return;if(confirm&&row.status==='pending')localApply(row);else row.status='cancelled';saved();}
+      notify(confirm?'Approval updated':'Request dismissed');db().render();
+    }catch(e){notify(e.message);db().render();}
+  }
+  function isoOffset(date,time) {
+    const d = new Date(date+'T'+time+':00'), offset=-d.getTimezoneOffset(), sign=offset>=0?'+':'-';
+    return date+'T'+time+':00'+sign+String(Math.floor(Math.abs(offset)/60)).padStart(2,'0')+':'+String(Math.abs(offset)%60).padStart(2,'0');
+  }
+  async function submitCalendar({provider='local',operation='create',payload,preauthorized=false,requestId}) {
+    let result;
+    if(provider==='local'){
+      const item={id:uid(),provider,operation,payload:{...payload},status:'pending',createdAt:new Date().toISOString()};
+      if(operation!=='create'){const orig=list('events').find(e=>e.id===payload.id);if(!orig)throw Error('This event is no longer available.');item.original={...orig};}
+      if(preauthorized===true)localApply(item);
+      queue().unshift(item);saved();result=item;
+    } else {
+      const action={calendar:provider,operation,preauthorized:preauthorized===true,title:payload.title};
+      if(requestId)action.requestId=requestId;
+      if(operation!=='create'){action.id=payload.id;if(payload.etag)action.etag=payload.etag;}
+      if(operation!=='delete'){
+        action.allDay=!!payload.allDay;
+        action.start=payload.allDay?payload.date:isoOffset(payload.date,payload.time);
+        action.end=payload.allDay?payload.endDate:isoOffset(payload.endDate||payload.date,payload.endTime);
+      }
+      result=await api('actions','POST',action);remoteRows=[result,...remoteRows.filter(r=>r.id!==result.id)];
+    }
+    if(provider!=='local'&&result.status==='completed'&&db().refresh)await db().refresh();
+    notify(result.status==='completed'?'Calendar updated':result.status==='pending'?'Calendar change ready for approval':'Check Approvals for the execution status');db().render();return result;
+  }
+  function modal(title,body,submit) {
+    const d=document.createElement('dialog');d.className='dbx-dialog';d.setAttribute('aria-label',title);
+    d.innerHTML='<form class="dbx-form"><div class="dbx-row"><h2>'+html(title)+'</h2><button type="button" class="dbx-close" aria-label="Close">×</button></div>'+body+'<p class="dbx-error" role="alert"></p></form>';
+    document.body.append(d);d.querySelector('.dbx-close').onclick=()=>d.close();d.onclose=()=>d.remove();
+    d.querySelector('form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{await submit(new FormData(e.target));d.close();}catch(err){d.querySelector('.dbx-error').textContent=err.message;}finally{button.disabled=false;}};d.showModal();return d;
+  }
+  function eventForm(event={},operation) {
+    event=event||{};operation=operation||(event.id?'update':'create');
+    const provider=event.provider||event.calendar||'local', isDelete=operation==='delete', frozen=operation!=='create';
+    const remoteStart=event.start?new Date(event.start):null, remoteEnd=event.end?new Date(event.end):null;
+    const date=event.date||(event.allDay&&event.start?event.start.slice(0,10):remoteStart?localDate(remoteStart):day());
+    const time=event.time||(remoteStart&&!event.allDay?remoteStart.toTimeString().slice(0,5):'09:00');
+    const end=event.endTime||(remoteEnd&&!event.allDay?remoteEnd.toTimeString().slice(0,5):time<'23:30'?new Date(date+'T'+time+':00').toTimeString().slice(0,5):'23:59');
+    const defaultEnd=!event.endTime&&!remoteEnd&&time<'23:30'?new Date(new Date(date+'T'+time+':00').getTime()+30*60000).toTimeString().slice(0,5):end;
+    const options=[{id:'local',name:'Daybook (on this device)'},...connected()];if(!options.some(o=>o.id===provider))options.push({id:provider,name:provider});
+    const title=labels[operation];const body=isDelete?'<p>Remove <strong>'+html(event.title)+'</strong> on '+html(date)+' from '+html(provider)+'?</p>':
+      field('Event title',inp('title',event.title,'text','required maxlength="240"'))+field('Calendar','<select name="provider" '+(frozen?'disabled':'')+'>'+options.map(o=>opt(o.id,o.name,o.id===provider)).join('')+'</select>')+
+      field('Start date',inp('date',date,'date','required'))+ (event.allDay?field('End date (exclusive)',inp('endDate',event.end?.slice(0,10)||date,'date','required')):'<div class="dbx-fields">'+field('Starts',inp('time',time,'time','required'))+field('Ends',inp('endTime',defaultEnd,'time','required'))+'</div>'+field('End date',inp('endDate',remoteEnd?localDate(remoteEnd):date,'date','required')))+
+      field('Area','<select name="scope">'+opt('Personal','Personal',event.scope!=='Work')+opt('Work','Work',event.scope==='Work')+'</select>');
+    const requestId=typeof crypto.randomUUID==='function'?crypto.randomUUID():('request_'+uid());let submitted='';
+    const d=modal(title,body+'<label class="dbx-check"><input type="checkbox" name="authorized"> Authorize this exact change now</label><button class="dbx-btn primary" type="submit">Send for approval</button>',async data=>{
+      const value=Object.fromEntries(data);const chosen=frozen?provider:value.provider;
+      if(!isDelete){
+        if(!value.title.trim())throw Error('Enter an event title.');
+        if(!event.allDay&&value.endDate===value.date&&value.endTime<=value.time||value.endDate<value.date||event.allDay&&value.endDate<=value.date)throw Error('Choose an end after the start.');
+        if(chosen==='local'&&value.endDate!==value.date)throw Error('Local events must start and end on the same day.');
+      }
+      const payload=isDelete?{id:event.id,title:event.title,date,time,scope:event.scope}:{id:event.id,title:value.title.trim(),date:value.date,time:value.time,endDate:value.endDate,endTime:value.endTime,scope:value.scope,allDay:!!event.allDay};
+      if(event.etag)payload.etag=event.etag;
+      const signature=JSON.stringify([chosen,operation,payload,value.authorized]);
+      if(submitted&&submitted!==signature)throw Error('Close this form and start a new request to change the details.');
+      submitted=signature;
+      await submitCalendar({provider:chosen,operation,payload,preauthorized:value.authorized==='on',requestId});
+    });
+    if(operation==='update'){
+      const remove=document.createElement('button');remove.type='button';remove.className='dbx-btn';remove.textContent='Remove event';
+      remove.onclick=()=>{d.close();eventForm(event,'delete');};
+      d.querySelector('form').append(remove);
+    }
+    const box=d.querySelector('[name=authorized]');box.onchange=()=>{d.querySelector('[type=submit]').textContent=box.checked?'Apply change now':'Send for approval';};
+  }
+  function safeLink(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch{return '';}}
+  function connections() {
+    const integrations=[['google','Google Calendar','Work schedule and availability','G'],['apple','Apple Calendar','Personal iCloud calendar','◷']];
+    const names=connected().map(c=>c.id);
+    return head('Connections','Manage the calendars, apps, and agents in your workspace.')+'<h2 class="dbx-group">Calendars</h2>'+
+      integrations.map(([id,name,help,glyph])=>'<section class="dbx-card dbx-row"><div class="dbx-logo '+id+'">'+glyph+'</div><div class="dbx-fill"><h3>'+name+'</h3><p>'+help+'</p></div>'+btn(names.includes(id)?'Configured':'Set up','setup','','data-provider="'+id+'"')+'</section>').join('')+
+      '<h2 class="dbx-group">Assistant model</h2><section class="dbx-card dbx-row"><div class="dbx-logo">✳</div><div class="dbx-fill"><h3>'+html(db().status?.assistant?.enabled?db().status.assistant.model:'Built-in commands')+'</h3><p>'+ (db().status?.assistant?.enabled?'Local Ollama model configured':'Add a local Ollama model for free-form requests.')+'</p></div>'+btn('Setup details','model')+'</section>'+
+      '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
+  }
+  function info(title,markup){
+    const d=document.createElement('dialog');d.className='dbx-dialog';d.setAttribute('aria-label',title);d.innerHTML='<div class="dbx-form"><div class="dbx-row"><h2>'+html(title)+'</h2><button class="dbx-close" aria-label="Close">×</button></div>'+markup+'</div>';document.body.append(d);d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
+  }
+  function setup(id){
+    const google=id==='google';
+    info(google?'Set up Google Calendar':'Set up Apple Calendar','<p>Live calendars require Daybook’s local edition on your computer. From the project folder, activate the virtual environment and install the calendar dependencies.</p><code>python -m pip install -r requirements.txt</code>'+
+      (google?'<p>Enable Google Calendar API for a Google Cloud project, create a Desktop app OAuth client, and download its JSON credentials. Run the command below, then approve the sign-in in your browser.</p><code>python calendar_api.py connect-google --client ~/Downloads/client_secret.json</code>':
+      '<p>Create an app-specific password in your Apple Account. Run the setup command, enter the email and app-specific password at its prompts, then choose your iCloud calendar.</p><code>python calendar_api.py connect-apple</code>')+
+      '<p>Reload the local app to see your calendar. Full setup and disconnect instructions are in CALENDARS.md in the source download.</p>');
+  }
+  function addAgent(){
+    modal('Add an app or agent',field('Name',inp('name','','text','required maxlength="80"'))+field('Website',inp('url','','url','required placeholder="https://…"'))+field('Description (optional)',inp('description','','text','maxlength="160"'))+'<button class="dbx-btn primary">Save link</button>',data=>{
+      const url=safeLink(data.get('url')), name=data.get('name').trim();if(!name||!url)throw Error('Enter a name and a valid HTTP or HTTPS address.');
+      list('agents').push({id:uid(),name,url,description:data.get('description').trim()});saved();render('connections');
+    });
+  }
+  function bind(){
+    const pane=el();
+    pane.querySelector('#dbx-compose')?.addEventListener('submit',e=>{e.preventDefault();handleRequest(new FormData(e.target).get('text'));});
+    pane.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{
+      const action=b.dataset.x;
+      if(action==='example'){const t=pane.querySelector('textarea');t.value=b.dataset.value;t.focus();}
+      if(action==='confirm'||action==='cancel'){b.disabled=true;changeStatus(b.dataset.id,b.dataset.remote==='1',action==='confirm');}
+      if(action==='setup')setup(b.dataset.provider);
+      if(action==='model')info('Local assistant model','<p>Install Ollama on the same computer as Daybook. Download a model, then start the local server with its name.</p><code>ollama pull llama3.2</code><code>DAYBOOK_OLLAMA_MODEL=llama3.2 python server.py</code><p>Calendar changes still go through your approval settings.</p>');
+      if(action==='add-agent')addAgent();
+      if(action==='remove-agent'){state().agents=list('agents').filter(a=>a.id!==b.dataset.id);saved();render('connections');}
+    });
+  }
+  function ask(text=''){
+    if(sending){notify('Your assistant is finishing the current request.');return;}
+    pendingText=String(text||'').trim();nav('assistant');
+    if(!pendingText)setTimeout(()=>el()?.querySelector('textarea')?.focus(),0);
+  }
+  function render(view){
+    const version=++generation;current=view;const pane=el();if(!pane)return;
+    if(view==='assistant'){
+      const request=pendingText;pendingText='';pane.innerHTML=assistant();
+      if(request){handleRequest(request);return;}
+    }
+    if(view==='connections')pane.innerHTML=connections();
+    if(view==='approvals'){
+      pane.innerHTML=approvals();
+      if(db().status?.backend)api('actions').then(r=>{remoteRows=r.actions||[];transient='';}).catch(()=>{transient='Unable to refresh connected-calendar approvals.';}).finally(()=>{
+        if(location.hash==='#approvals'&&current===view&&version===generation&&pane.querySelector('.dbx-head')){pane.innerHTML=approvals();bind();}
+      });
+    }
+    bind();
+  }
+  return {ask,render,eventForm,submitCalendar,reviewCount};
+})();
