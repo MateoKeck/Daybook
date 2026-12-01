@@ -16,7 +16,8 @@ import server
 
 TEXT = {"type": "string", "minLength": 1, "maxLength": 500}
 DATE = {**TEXT, "description": "YYYY-MM-DD", "maxLength": 10}
-TIME = {**TEXT, "description": "24-hour HH:MM", "maxLength": 5}
+TIME = {**TEXT, "description": "Use a 24-hour HH:MM time, for example 10:30. Omit seconds.",
+        "maxLength": 5, "pattern": r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$"}
 EVENT = {"title": TEXT, "date": DATE, "endDate": DATE, "time": TIME, "endTime": TIME,
          "allDay": {"type": "boolean"}, "scope": {"type": "string", "enum": ["Work", "Personal"]}}
 SELECTION = {"id": TEXT, "expected_title": TEXT, "review_token": {**TEXT, "maxLength": 64}}
@@ -245,7 +246,7 @@ def execute(name, args):
             raise ValueError("Invalid option.")
         if k in ("date", "endDate"):
             selected_day(v)
-        if k in ("time", "endTime") and not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", v):
+        if k in ("time", "endTime") and not re.fullmatch(TIME["pattern"], v):
             raise ValueError("Use a 24-hour HH:MM time.")
     if name == "today_brief":
         return brief(args)

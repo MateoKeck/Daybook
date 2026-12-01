@@ -1,5 +1,6 @@
 import json
 import os
+from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
@@ -109,6 +110,42 @@ class AgentTests(unittest.TestCase):
         dispatch.assert_called_once_with("today_brief", {})
         self.assertEqual(view["status"], "approval_required")
         self.assertEqual(view["pending"]["arguments"], exact)
+
+    def test_invalid_event_times_are_corrected_before_approval(self):
+        import day_tools
+
+        event = {"title": "Focus", "date": "2026-12-04", "time": "10:00",
+                 "endTime": "10:30", "expected_version": 1}
+        for invalid in ("10:30:00", "10:75", "24:30", "9:00"):
+            with self.subTest(invalid=invalid), patch.object(
+                    self.registry, "definitions", return_value=day_tools.definitions()):
+                model = Model(calls(("local_event_create", {**event, "endTime": invalid})),
+                              calls(("local_event_create", event)))
+                sid = "test_" + invalid.replace(":", "_")
+                state = self.runtime(model).turn(sid, "Schedule Focus from ten to ten thirty.")
+                error = json.loads(model.inputs[1][-1]["content"])["tool_data"]["error"]
+                self.assertIn("endTime", error)
+                self.assertIn("HH:MM", error)
+                self.assertEqual(state["status"], "approval_required")
+                self.assertEqual(state["pending"]["arguments"], event)
+        self.assertFalse(self.registry.calls)
+
+    def test_saved_proposal_is_checked_against_current_schema(self):
+        import day_tools
+
+        rt = self.runtime()
+        old_schema = deepcopy(next(tool for tool in day_tools.definitions() if tool["name"] == "local_event_create"))
+        old_schema["parameters"]["properties"]["endTime"] = {"type": "string"}
+        args = {"title": "Focus", "date": "2026-12-04", "time": "10:00",
+                "endTime": "10:30:00", "expected_version": 1}
+        with patch.object(self.registry, "definitions", return_value=[old_schema]):
+            proposal = rt.manual("main", "local_event_create", args)["pending"]
+        with patch.object(self.registry, "definitions", return_value=day_tools.definitions()):
+            done = self.runtime().decide("main", proposal["id"], True)
+        self.assertFalse(self.registry.calls)
+        self.assertIsNone(done["pending"])
+        self.assertEqual(done["status"], "ready")
+        self.assertIn("Invalid endTime", done["messages"][-1]["content"])
 
     def test_declined_action_continues_without_dispatch(self):
         model = Model(calls(("send", {"q": "Alex"})), answer("I left it unsent."))
