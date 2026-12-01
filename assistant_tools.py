@@ -63,7 +63,8 @@ _CORE = [
           {"title": TEXT, "date": DATE, "time": {**TEXT, "maxLength": 5},
            "kind": {"type": "string", "enum": ["task", "reminder"]}, "scope": SCOPE},
           ("title", "date")),
-    _tool("files_list", "List visible files and directories in the designated local folder.", {"path": PATH}),
+    _tool("files_list", "Discover files in the shared folder. Start with no arguments to list its root.",
+          {"path": {**PATH, "minLength": 0, "description": "Optional directory previously found by listing. Omit to start."}}),
     _tool("file_read", "Read a UTF-8 text file and its SHA-256 digest.", {"path": PATH}, ("path",)),
     _tool("file_create", "Create a new UTF-8 file without overwriting an existing file.",
           {"path": PATH, "content": CONTENT}, ("path", "content"), True),
@@ -78,7 +79,7 @@ _CORE = [
           {"query": {**TEXT, "maxLength": 160}}, ("query",)),
     _tool("email_draft", "Prepare a downloadable .eml draft. Optionally attach one generated document using its path and sha256 receipt.",
           MAIL_WITH_ATTACHMENT, MAIL.keys()),
-    _tool("email_send", "Submit a single email through SMTP. To attach one generated document, include its receipt path and sha256.",
+    _tool("email_send", "Submit a single email through SMTP. Put requested information in the body. Only attach a document when requested, using its receipt path and sha256.",
           MAIL_WITH_ATTACHMENT, MAIL.keys(), True),
 ]
 
@@ -271,8 +272,9 @@ def _read_file(parent, leaf):
 
 def _files(name, args):
     import fcntl
-    parts = _parts(args["path"]) if "path" in args else []
     if name == "files_list":
+        path = args.get("path", "")
+        parts = [] if path in ("", ".") else _parts(path)
         with _folder(parts) as parent:
             entries = []
             with os.scandir(parent) as scan:
@@ -289,6 +291,7 @@ def _files(name, args):
                         return {"entries": sorted(entries, key=lambda x: x["name"]), "truncated": True}
                     entries.append({"name": item.name, "type": kind})
             return {"entries": sorted(entries, key=lambda x: x["name"]), "truncated": False}
+    parts = _parts(args["path"])
     leaf = parts[-1]
     with _folder(parts[:-1]) as parent:
         if name == "file_read":

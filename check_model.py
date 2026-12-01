@@ -27,7 +27,7 @@ class Rehearsal:
         return [d for d in _CORE if d["name"] in TOOLS]
 
     def execute(self, name, args):
-        if name == "files_list" and not args:
+        if name == "files_list" and args.get("path", "") in ("", "."):
             self.reads.append(name)
             return {"entries": [{"name": self.filename, "type": "file"}], "truncated": False}
         if name == "file_read" and args == {"path": self.filename}:

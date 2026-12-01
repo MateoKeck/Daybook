@@ -41,6 +41,15 @@ class AssistantToolsTest(unittest.TestCase):
         self.assertEqual(execute("file_read", {"path": path})["content"], "new")
         self.assertEqual(execute("files_list", {"path": "notes"})["entries"], [{"name": "list.txt", "type": "file"}])
 
+    def test_list_shared_root_with_model_generated_paths(self):
+        (self.dir / "brief.txt").write_text("Fixture")
+        for args in ({}, {"path": ""}, {"path": "."}):
+            with self.subTest(args=args):
+                self.assertEqual(execute("files_list", args)["entries"], [{"name": "brief.txt", "type": "file"}])
+        for path in ("..", "/", "./..", ".hidden"):
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                execute("files_list", {"path": path})
+
     def test_reject_escape(self):
         outside = self.root / "private"
         outside.write_text("confidential")
