@@ -1,0 +1,152 @@
+"""Deterministic, session-bound review for the Ask Daybook dictation shortcut."""
+import re
+from datetime import date, datetime
+from secrets import randbelow
+from concurrent.futures import Future, TimeoutError as WaitTimeout
+from threading import Event, Thread
+from time import time
+
+from agent_runtime import SessionBusy
+
+DIGITS = "zero one two three four five six seven eight nine".split()
+FALLBACK = "Open Assistant on your phone to review all the details of this action."
+
+
+def response(status, spoken, *, accepted=False):
+    return {"accepted": accepted, "status": status, "spoken": spoken}
+
+
+def action_details(pending):
+    name, args = pending["name"], pending["arguments"]
+    if name in {"email_send", "mac_mail_send"} and set(args) == {"to", "subject", "body"}:
+        if not all(isinstance(v, str) and v.strip() and v.isprintable() for v in args.values()):
+            return None
+        if not re.fullmatch(r"[A-Za-z0-9._+%-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", args["to"]):
+            return None
+        channel = "Apple Mail" if name == "mac_mail_send" else "the configured mail server"
+        punctuation = str.maketrans({"@": " at ", ".": " dot ", "+": " plus ", "-": " dash ",
+                                     "_": " underscore ", "%": " percent "})
+        recipient = args["to"].translate(punctuation)
+        detail = (f"Send email through {channel}. Recipient: {recipient}. "
+                  f"Subject: {args['subject']}. Message begins. {args['body']} End of message.")
+        return detail if len(detail) <= 500 else None
+
+    if name == "local_event_create":
+        from day_tools import EVENT, event_fields
+        if set(args) - (set(EVENT) | {"expected_version"}) or not args.get("title", "").isprintable():
+            return None
+        try:
+            event = event_fields({}, args)
+            start = date.fromisoformat(event["date"]).strftime("%A, %B %d, %Y")
+            if event["allDay"]:
+                last = date.fromisoformat(event["lastDate"]).strftime("%A, %B %d, %Y")
+                when = f"All day on {start}" if start == last else f"All day from {start} through {last}"
+            else:
+                end = date.fromisoformat(event["endDate"]).strftime("%A, %B %d, %Y")
+                begins = datetime.strptime(event["time"], "%H:%M").strftime("%I:%M %p").lstrip("0")
+                ends = datetime.strptime(event["endTime"], "%H:%M").strftime("%I:%M %p").lstrip("0")
+                when = f"On {start} from {begins} to {ends}" if start == end else f"From {start} at {begins} to {end} at {ends}"
+                when += ", local time"
+        except (ValueError, TypeError, KeyError, OverflowError):
+            return None
+        detail = f"Create an event on the {event['scope']} Daybook calendar. Title: {event['title']}. {when}."
+        return detail if len(detail) <= 500 else None
+    return None
+
+
+def latest(state):
+    status = state["status"]
+    if state["pending"]:
+        return response("approval_required", "An action is waiting. Say review pending action to hear the details.")
+    if status == "busy":
+        return response(status, "Daybook has a saved request. Ask for another update shortly, or open Assistant to check its status.")
+    if status == "ready":
+        messages = state["history"]
+        if messages and messages[-1]["role"] == "assistant":
+            answer = messages[-1]["content"]
+            if len(answer) > 800:
+                answer = answer[:740] + " Open Assistant on your phone for the full response."
+            return response(status, answer)
+        return response(status, "You have no assistant update yet.")
+    return response(status, state["detail"] or "Open Assistant on your phone to check the request.")
+
+
+def review(runtime, sid):
+    try:
+        with runtime._lock(sid, timeout=0.1):
+            state = runtime._load(sid)
+            pending = state["pending"]
+            if not pending:
+                if state["status"] == "busy":
+                    return latest(state)
+                return response("no_proposal", "There is no pending action to approve in this conversation.")
+            details = action_details(pending)
+            if not details:
+                return response("approval_required", FALLBACK)
+            grant = state.get("spoken_review", {})
+            if grant.get("id") != pending["id"] or grant["expires"] <= time():
+                # The sequence prevents an old confirmation matching any later offer in this conversation.
+                sequence = state.get("spoken_sequence", 0) + 1
+                grant = {"id": pending["id"], "code": f"{sequence}{randbelow(10000):04d}", "expires": time() + 300}
+                state.update(spoken_review=grant, spoken_sequence=sequence)
+                runtime._save(state)
+            code = " ".join(DIGITS[int(d)] for d in grant["code"])
+            return response("approval_required", f"{details} To approve, say Confirm Daybook {code}. "
+                            f"To decline, say Cancel Daybook {code}.")
+    except SessionBusy:
+        return response("busy", "Daybook is working. Ask for a Daybook update shortly.")
+
+
+def decision(runtime, sid, approve, digits):
+    if re.fullmatch(r"[0-9]{1,3}(?:,[0-9]{3})+", digits):
+        digits = digits.replace(",", "")
+    words = digits.split()
+    code = "".join(str(DIGITS.index(w)) if w in DIGITS else w for w in words)
+    refused = response("review_required", "That confirmation does not match a current review. Say review pending action.")
+    if not re.fullmatch(r"[0-9]+", code):
+        return refused
+    result = Future()
+    matched = Event()
+
+    def apply():
+        try:
+            with runtime._lock(sid, timeout=0.1):
+                state = runtime._load(sid)
+                grant = state.get("spoken_review", {})
+                pending = state["pending"]
+                if (not pending or grant.get("id") != pending["id"] or grant["code"] != code
+                        or grant["expires"] <= time() or not action_details(pending)):
+                    result.set_result(refused)
+                    return
+                matched.set()
+                runtime._apply_decision(state, pending["id"], approve)
+                spoken = "Decision recorded. Ask for a Daybook update for the result."
+                if state["status"] == "uncertain":
+                    spoken = state["detail"]
+                result.set_result(response(state["status"], spoken, accepted=True))
+        except SessionBusy:
+            result.set_result(response("busy", "Daybook is working. Ask for a Daybook update before trying again."))
+        except Exception:
+            # A provider call may have started. Do not invite an automatic retry.
+            result.set_result(response("uncertain", "Open Assistant to check the decision and its receipt."))
+
+    worker = Thread(target=apply, daemon=True)
+    worker.start()
+    try:
+        return result.result(timeout=0.75)
+    except WaitTimeout:
+        if matched.is_set():
+            return response("processing", "Decision accepted. Ask for a Daybook update for the result.", accepted=True)
+        return response("checking", "Daybook is checking your decision. Ask for a Daybook update for the result.")
+
+
+def control(runtime, sid, text):
+    command = " ".join(text.casefold().split()).rstrip(".!?")
+    if command == "daybook update":
+        return latest(runtime._load(sid))
+    if command == "review pending action":
+        return review(runtime, sid)
+    match = re.fullmatch(r"(confirm|cancel) daybook(?: (.*))?", command)
+    if match:
+        return decision(runtime, sid, match[1] == "confirm", match[2] or "")
+    return None

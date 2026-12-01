@@ -36,7 +36,15 @@ Try the shortcut on iPhone, then enable **Show on Apple Watch** in its Details. 
 
 ## Review a request
 
-If Daybook prepares an action for approval, open **Assistant** on your phone at the same private address. Check the displayed action and approve or cancel it there. The shortcut sends voice turns and speaks the reply. It has no separate approve action. Daybook saves dictation before responding. Quick answers are spoken immediately. For a longer request, the shortcut speaks an acknowledgment and you can open the same conversation on your phone for the result or an approval. Another request during an active turn gets a spoken busy response.
+For a long request, Siri reads a receipt while Daybook continues working. Run **Ask Daybook** again and dictate **“Daybook update”** to hear the latest answer in the same conversation. You can also open Assistant on your phone.
+
+When an action is waiting, run the same shortcut and dictate **“Review pending action.”** For a new local Daybook calendar event, Siri reads the calendar, title, dates and times. For a short plain-text email, Siri reads the delivery method, recipient, subject and entire body aloud. Use this where it is appropriate to hear those details.
+
+1. Listen to the full review and its code.
+2. Run **Ask Daybook** again. Say **“Confirm Daybook”** followed by the individual digits Siri gave you, or **“Cancel Daybook”** followed by those digits. Each code belongs to that one proposal and expires after five minutes.
+3. Ask for **“Daybook update”** to hear the result. A decision can take longer than the shortcut waits. The phone conversation retains the receipt.
+
+For attachments, longer or multiline messages, external calendars, reservations and other complex actions, open Assistant on your phone to see the full proposal. The existing four-action shortcut supports spoken review when it points to `/api/agent/voice`. The review phrases are available with plain dictation. API clients submitting a `request_id` use the regular saved-request path.
 
 If the network drops, check Assistant when you reconnect. A saved voice request can finish after your device disconnects. Requests that never reached the server must be dictated again. The shortcut recognizes repeated identical dictation in the same conversation within 90 seconds. To intentionally ask it twice within that window, use the phone conversation. Custom clients can pass a unique `request_id` and reuse it with the same text on every retry. An accepted ID stays bound to its original text in that conversation. After a server restart Daybook automatically picks up saved requests that had not started; for an interrupted turn open Assistant and check its status before choosing Resume.
 
