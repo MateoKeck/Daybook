@@ -76,6 +76,20 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(self.registry.calls.count(("send", recipient)), 1)
         self.assertEqual(model.inputs[-1][-2]["role"], "tool")
 
+    def test_model_clock_stays_stable_until_user_input(self):
+        model = Model(calls(("read", {"q": "brief"})), calls(("send", {"q": "brief"})),
+                      answer("Left unsent."), answer("Welcome back."))
+        rt = self.runtime(model)
+        with patch("agent_runtime.local_clock", side_effect=["08:00", "08:15", "09:00"]):
+            state = rt.turn("main", "Find and send the brief.")
+            rt.decide("main", state["pending"]["id"], False)
+            rt.turn("main", "Hello again")
+        prompts = [messages[0]["content"] for messages in model.inputs]
+        self.assertEqual(prompts[0], prompts[1])
+        self.assertTrue(prompts[0].endswith("08:00"))
+        self.assertTrue(prompts[2].endswith("08:15"))
+        self.assertTrue(prompts[3].endswith("09:00"))
+
     def test_declined_action_continues_without_dispatch(self):
         model = Model(calls(("send", {"q": "Alex"})), answer("I left it unsent."))
         rt = self.runtime(model)
