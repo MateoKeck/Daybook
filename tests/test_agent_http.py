@@ -77,6 +77,32 @@ class AgentHTTPTests(unittest.TestCase):
         self.api("/api/agent/decide", payload)
         self.assertEqual(self.steps, 4)
 
+    def test_spoken_event_review_uses_same_http_conversation_and_workspace(self):
+        args = {"title": "Rehearsal", "scope": "Work", "date": "2026-12-03", "time": "10:00",
+                "endTime": "11:00", "expected_version": 0}
+        def event_model(messages, tools):
+            if messages[-1]["role"] == "tool":
+                return {"content": "The rehearsal is on your calendar."}
+            return {"tool_calls": [{"function": {"name": "local_event_create", "arguments": args}}]}
+        self.http.agent.model = event_model
+        def say(text):
+            code, reply = self.api("/api/agent/voice", {"text": text, "session_id": "main"})
+            self.assertEqual(code, 200)
+            return reply
+        self.assertEqual(say("Schedule rehearsal on Thursday from ten to eleven.")["status"], "approval_required")
+        self.assertFalse(say("Yes")["accepted"])
+        review = say("Review pending action")["spoken"]
+        for detail in ("Work", "Rehearsal", "2026-12-03 at 10:00", "2026-12-03 at 11:00"):
+            self.assertIn(detail, review)
+        self.assertEqual(self.api("/api/workspace")[1]["version"], 0)
+        confirm = review.split("To approve, say ")[1].split(".")[0]
+        self.assertEqual(self.api("/api/agent/voice", {"text": confirm}, "https://other.invalid")[0], 403)
+        self.assertTrue(say(confirm)["accepted"])
+        self.assertFalse(say(confirm)["accepted"])
+        events = self.api("/api/workspace")[1]["state"]["events"]
+        self.assertEqual([e["title"] for e in events], ["Rehearsal"])
+        self.assertIn("rehearsal", say("Daybook update")["spoken"])
+
     def test_tool_picker_and_bad_inputs(self):
         self.assertIn("email_draft", {x["name"] for x in self.api("/api/agent/tools")[1]["tools"]})
         self.assertEqual(self.api("/api/agent?session_id=../other")[0], 400)
