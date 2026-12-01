@@ -452,7 +452,14 @@ window.DaybookExtra = (() => {
         if(!needsRefresh&&!agentBusy&&session?.pending?.id===b.dataset.id)agentAction('decide',{approval_id:b.dataset.id,approve:action==='agent-confirm'});
       }
       if(action==='setup')setup(b.dataset.provider);
-      if(action==='model')info('Local assistant model','<p>Install Ollama on the same computer as Daybook. Download a model, then start the local server with its name.</p><code>ollama pull llama3.2</code><code>DAYBOOK_OLLAMA_MODEL=llama3.2 python server.py</code><p>Calendar changes still go through your approval settings.</p>');
+      if(action==='model')info('Local assistant model',
+        '<p>Open Ollama on the Mac that will run Daybook. To install the model used in the setup guide, run this in Terminal.</p>'+
+        '<code>ollama pull qwen3:4b-instruct</code>'+
+        '<p>From your Daybook folder, start guided setup. It checks tool support, shows which connections are configured, and starts Assistant.</p>'+
+        '<code>python3 server.py --setup</code>'+
+        '<p>To use that same conversation on iPhone, open the private address from phone setup.</p>'+
+        '<div class="dbx-controls"><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/README.md" target="_blank" rel="noopener noreferrer">Mac setup guide</a>'+
+        '<a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/PHONE.md" target="_blank" rel="noopener noreferrer">Private phone setup</a></div>');
       if(action==='add-agent')addAgent();
       if(action==='remove-agent'){state().agents=list('agents').filter(a=>a.id!==b.dataset.id);saved();render('connections');}
     });
