@@ -14,6 +14,8 @@ from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from agent_runtime import model_timeout
+
 STATIC = Path(__file__).resolve().parent / "dist"
 APP_HOME = Path(os.getenv("DAYBOOK_DATA_DIR", Path.home() / ".daybook"))
 PROVIDERS = {"google": "Google Calendar", "apple": "Apple Calendar"}
@@ -213,7 +215,7 @@ def assistant(body):
     req = Request("http://127.0.0.1:11434/api/chat", data=json.dumps(payload).encode(),
                   headers={"Content-Type": "application/json"})
     try:
-        with build_opener(ProxyHandler({})).open(req, timeout=90) as res:
+        with build_opener(ProxyHandler({})).open(req, timeout=model_timeout()) as res:
             parsed = json.loads(json.loads(res.read(131072))["message"]["content"])
         if not isinstance(parsed, dict) or parsed.get("intent") not in INTENTS:
             raise ValueError()
@@ -437,6 +439,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
     args = parser.parse_args()
+    try:
+        model_timeout()
+    except ValueError as exc:
+        parser.error(str(exc))
     os.umask(0o077)
     APP_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:

@@ -25,6 +25,8 @@ python3 server.py
 
 The optional model check runs a rehearsal before you connect any accounts. Daybook asks the installed model to find a synthetic brief, read its unique code, and prepare an email containing that code. A pass requires the correct recipient, subject and code at the approval screen. The rehearsal uses a temporary conversation and an in-memory set of three tools. It cannot access your files or send email. Each run generates a new filename and code.
 
+If the check passes but a normal conversation times out, the larger set of tools can take longer for a CPU-only model to process. Daybook waits 90 seconds for each local model response by default. To allow six minutes per response, run `export DAYBOOK_OLLAMA_TIMEOUT_SECONDS=360` in the same terminal before starting the server or running the check. The Siri shortcut can acknowledge a saved request while the model continues working.
+
 Open **Assistant**, type a request or choose **Dictate**. The conversation persists across sessions. When the assistant needs to send, book, or modify a file or calendar, it shows the proposed arguments. You can approve, decline, or use **Choose an action** to authorize specified details upfront. If a provider times out after a submission, check the destination before retrying. Without a model, built-in commands and the local tool picker remain available.
 
 ## Connect your devices and apps

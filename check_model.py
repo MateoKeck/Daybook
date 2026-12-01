@@ -5,7 +5,7 @@ from secrets import token_hex
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError, URLError
 
-from agent_runtime import AgentRuntime, ollama
+from agent_runtime import AgentRuntime, model_timeout, ollama
 from assistant_tools import _CORE
 
 
@@ -64,6 +64,11 @@ def main():
     if not os.getenv("DAYBOOK_OLLAMA_MODEL"):
         print("Start Ollama, then run DAYBOOK_OLLAMA_MODEL=<installed-model> python3 check_model.py")
         return 2
+    try:
+        timeout = model_timeout()
+    except ValueError as exc:
+        print(exc)
+        return 2
     print(f"Testing {os.environ['DAYBOOK_OLLAMA_MODEL']} with a synthetic brief and recipient.", flush=True)
     diagnostic = ""
 
@@ -76,7 +81,8 @@ def main():
                           if exc.code == 404 else f"Ollama returned HTTP {exc.code}. Check the model and Ollama logs.")
             raise
         except TimeoutError:
-            diagnostic = "Local inference timed out. Try a smaller tool-capable model."
+            diagnostic = (f"Local inference exceeded {timeout} seconds. Try a smaller tool-capable model "
+                          "or increase DAYBOOK_OLLAMA_TIMEOUT_SECONDS.")
             raise
         except URLError:
             diagnostic = "Daybook could not reach Ollama on port 11434. Start Ollama on this computer."

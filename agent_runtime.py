@@ -74,6 +74,14 @@ def validate_args(args, schema):
             raise ValueError("Unsupported value for tool argument.")
 
 
+def model_timeout():
+    """Per-response wait for loopback Ollama, independent of tool and voice timeouts."""
+    raw = os.getenv("DAYBOOK_OLLAMA_TIMEOUT_SECONDS", "90")
+    if not re.fullmatch(r"[0-9]{1,4}", raw) or not 1 <= int(raw) <= 3600:
+        raise ValueError("Set DAYBOOK_OLLAMA_TIMEOUT_SECONDS to a whole number from 1 to 3600.")
+    return int(raw)
+
+
 def ollama(messages, definitions):
     model = os.environ.get("DAYBOOK_OLLAMA_MODEL")
     if not model:
@@ -83,7 +91,7 @@ def ollama(messages, definitions):
                          for d in definitions]}
     req = Request("http://127.0.0.1:11434/api/chat", data=pack(payload).encode(),
                   headers={"Content-Type": "application/json"})
-    with build_opener(ProxyHandler({})).open(req, timeout=90) as response:
+    with build_opener(ProxyHandler({})).open(req, timeout=model_timeout()) as response:
         return json.loads(response.read(262144))["message"]
 
 
