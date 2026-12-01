@@ -269,7 +269,7 @@ class AgentRuntime:
         s["executing"] = None
         self._save(s)
 
-    def _history_window(self, history):
+    def _history_window(self, history, started_at):
         # Trim only at user-turn boundaries so results stay attached to their calls.
         length, start = 0, 0
         for i in range(len(history) - 1, -1, -1):
@@ -278,7 +278,7 @@ class AgentRuntime:
                 start = i
                 if length >= 45000:
                     break
-        messages = [{"role": "system", "content": SYSTEM + "\nLocal time: " + local_clock()}]
+        messages = [{"role": "system", "content": SYSTEM + "\nLocal time at the start of this run: " + started_at}]
         for item in history[start:]:
             message = {k: v for k, v in item.items() if k not in {"outcome", "voice_id", "received_at"}}
             if message["role"] == "tool":
@@ -306,6 +306,8 @@ class AgentRuntime:
 
     def _drive(self, s):
         definitions = self._definitions()
+        # A changing system timestamp invalidates the model's cached tool definitions.
+        started_at = local_clock()
         while True:
             if s["queue"]:
                 call = s["queue"][0]
@@ -354,7 +356,7 @@ class AgentRuntime:
                 self._save(s)
                 return
             try:
-                message = self.model(self._history_window(s["history"]), list(definitions.values()))
+                message = self.model(self._history_window(s["history"], started_at), list(definitions.values()))
                 calls = self._calls(message)
                 content = message.get("content", "")[:24000].strip()
                 if not content and not calls:
