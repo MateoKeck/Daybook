@@ -37,7 +37,7 @@ window.DaybookExtra = (() => {
   const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
   let session = null, readPromise = null, agentBusy = false, agentError = '', needsRefresh = false;
   let composerText = '', dictation = null;
-  let refreshTimer, actionRevision = 0;
+  let refreshTimer, actionRevision = 0, readRevision = 0, refreshQueued = false;
   const handoffLabels = {email:'Compose email',reservation:'Find a reservation',file:'Edit a text file'};
   function redrawChat(){
     if(!inAssistant())return;
@@ -55,17 +55,22 @@ window.DaybookExtra = (() => {
   }
   function scheduleBusyRefresh(){
     clearTimeout(refreshTimer);
-    if(session?.status==='busy' && !needsRefresh && !agentBusy && !document.hidden && inAssistant()){
-      refreshTimer=setTimeout(refreshVisibleConversation, 5000);
-    }
+    if(agentBusy || readPromise || document.hidden || !inAssistant())return;
+    if(refreshQueued)void readSession(true);
+    else if(session?.status==='busy' && !needsRefresh)refreshTimer=setTimeout(refreshVisibleConversation, 5000);
   }
   document.addEventListener('visibilitychange',refreshVisibleConversation);
   window.addEventListener('online',refreshVisibleConversation);
   window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleConversation();});
   async function readSession(force=false){
-    if(readPromise)return readPromise;
-    if(agentBusy||(!force&&(session||needsRefresh)))return;
+    if(readPromise || agentBusy){
+      if(force && (agentBusy || readRevision!==actionRevision))refreshQueued=true;
+      return readPromise;
+    }
+    if(!force && (session||needsRefresh))return;
+    refreshQueued=false;
     const revision=actionRevision;
+    readRevision=revision;
     let changed=false;
     readPromise=(async()=>{
       try{

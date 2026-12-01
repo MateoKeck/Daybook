@@ -9,14 +9,20 @@ function fixture() {
   const requests = [];
   const timers = new Map();
   const compose = { addEventListener() {} };
-  const input = {
+  let input, markup='';
+  const makeInput = () => ({
     value: '', selectionStart: 0, selectionEnd: 0,
     focus() { document.activeElement=this; },
     setSelectionRange(start,end) { this.selectionStart=start; this.selectionEnd=end; }
-  };
+  });
   const decline = {dataset: {x:'agent-decline', id:'fixture-approval'}};
   const pane = {
-    innerHTML: '',
+    get innerHTML() { return markup; },
+    set innerHTML(value) {
+      markup=value;
+      input=makeInput();
+      document.activeElement=null;
+    },
     querySelector(key) {
       if (key === '#dbx-compose') return compose;
       if (key === '#dbx-compose textarea') return input;
@@ -49,14 +55,15 @@ function fixture() {
   function tick() {
     for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
   }
-  return {render, deliver, signal, tick, timers, pane, document, requests, location, decline, input};
+  return {render, deliver, signal, tick, timers, pane, document, requests, location, decline, get input() { return input; }};
 }
 
 test('returning to a cached conversation shows the watch handoff and preserves exact approval', async () => {
   const f = fixture();
   f.render();
   await f.deliver('ready');
-  f.input.focus();
+  const originalInput=f.input;
+  originalInput.focus();
   f.input.value='My unsent question';
   f.input.oninput();
   f.input.setSelectionRange(3,9);
@@ -71,6 +78,8 @@ test('returning to a cached conversation shows the watch handoff and preserves e
   const proposal = {id:'fixture-proposal', name:'email_send', arguments:{to:'test@example.invalid'}};
   await f.deliver('approval_required', [{role:'assistant', content:'Your search is ready.', restaurant_searches:[search]}], proposal);
   assert.match(f.pane.innerHTML, /My unsent question<\/textarea>/);
+  assert.notEqual(f.input, originalInput);
+  assert.equal(f.document.activeElement, f.input);
   assert.deepEqual([f.input.selectionStart, f.input.selectionEnd], [3,9]);
   assert.match(f.pane.innerHTML, /Check tables on OpenTable/);
   assert.match(f.pane.innerHTML, /Fixture Bistro in Example City/);
@@ -117,8 +126,35 @@ test('a delayed refresh cannot restore a proposal after its exact decline', asyn
   assert.equal(decision.method, 'POST');
   assert.deepEqual(JSON.parse(decision.body), {session_id:'main', approval_id:proposal.id, approve:false});
   await f.deliver('ready', [{role:'assistant',content:'Declined.'}], null, decision);
+  f.signal('online');
+  f.signal('visibilitychange');
+  assert.equal(f.requests.length, 3);
   await f.deliver('approval_required', [], proposal, delayed);
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.at(-1).method, 'GET');
   assert.match(f.pane.innerHTML, /Declined\./);
   assert.doesNotMatch(f.pane.innerHTML, /data-id="fixture-approval"/);
+  await f.deliver('ready', [{role:'assistant',content:'Later Watch request finished.'}]);
+  assert.match(f.pane.innerHTML, /Later Watch request finished/);
   assert.equal(f.requests.filter(r=>r.method==='POST').length, 1);
+});
+
+test('refresh during an active decision waits for both the old read and decision', async () => {
+  const f=fixture();
+  const proposal={id:'fixture-approval', name:'email_send', arguments:{to:'test@example.invalid'}};
+  f.render();
+  await f.deliver('approval_required', [], proposal);
+  f.signal('online');
+  const old=f.requests.at(-1);
+  f.decline.onclick();
+  const decision=f.requests.at(-1);
+  f.signal('visibilitychange');
+  await f.deliver('approval_required', [], proposal, old);
+  assert.equal(f.requests.length, 3);
+  await f.deliver('ready', [], null, decision);
+  assert.equal(f.requests.length, 4);
+  assert.equal(f.requests.at(-1).method, 'GET');
+  await f.deliver('ready', [{role:'assistant',content:'Latest fixture result.'}]);
+  assert.match(f.pane.innerHTML,/Latest fixture result/);
+  assert.equal(f.timers.size,0);
 });

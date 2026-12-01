@@ -36,7 +36,7 @@ Try the shortcut on iPhone, then enable **Show on Apple Watch** in its Details. 
 
 ## Review a request
 
-For a long request, Siri reads a receipt while Daybook continues working. Run **Ask Daybook** again and dictate **“Daybook update”** to hear the latest answer in the same conversation. You can also open Assistant on your phone. Returning to the conversation or reconnecting refreshes its messages. While a saved request is running, the visible conversation checks for the result automatically. Tap **Refresh conversation** to check again while the phone is already open. For a standalone restaurant search without a booking provider, Siri reads the requested details and tells you where to check tables on your phone.
+For a long request, Siri reads a receipt while Daybook continues working. Run **Ask Daybook** again and dictate **“Daybook update”** to hear the latest answer in the same conversation. You can also open Assistant on your phone. Returning to the conversation or reconnecting refreshes its messages. While a saved request is running, the visible conversation checks for the result automatically. Tap **Refresh status** while a request is running, or **Refresh conversation** when the conversation is ready. For a standalone restaurant search without a booking provider, Siri reads the requested details and tells you where to check tables on your phone.
 
 When an action is waiting, run the same shortcut and dictate **“Review pending action.”** For a new local Daybook calendar event, Siri reads the calendar, title, dates and times. For a short plain-text email, Siri reads the delivery method, recipient, subject and entire body aloud. Use this where it is appropriate to hear those details.
 
