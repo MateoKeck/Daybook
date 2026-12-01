@@ -15,8 +15,10 @@ Your computer runs the calendar connections, action queue, and shared workspace.
    ```sh
    export DAYBOOK_PUBLIC_HOST='my-laptop.example-tailnet.ts.net'
    export DAYBOOK_TAILSCALE_LOGIN='me@example.com'
-   python3 server.py
+   python3 server.py --setup
    ```
+
+   Conversational setup prints the phone address and the URL to use in Ask Daybook. For a workspace without a local model, you can still start it with `python3 server.py`.
 
 4. On your phone, open the exact HTTPS address in the Serve output. On iPhone, use Safari’s Share menu and **Add to Home Screen**. On Android, use the browser’s install or home-screen option.
 

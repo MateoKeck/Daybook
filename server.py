@@ -438,11 +438,25 @@ class Handler(SimpleHTTPRequestHandler):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8765)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--setup", action="store_true", help="Check local connections, select a model and start Daybook.")
+    mode.add_argument("--check-setup", action="store_true", help="Report local configuration and exit before starting.")
+    parser.add_argument("--model", help="Use this Ollama model for this process.")
     args = parser.parse_args()
+    if args.model:
+        os.environ["DAYBOOK_OLLAMA_MODEL"] = args.model
     try:
         model_timeout()
     except ValueError as exc:
         parser.error(str(exc))
+    if args.setup or args.check_setup:
+        from first_run import setup
+        model = setup(check_only=args.check_setup)
+        if not model:
+            raise SystemExit(1)
+        if args.check_setup:
+            return
+        os.environ["DAYBOOK_OLLAMA_MODEL"] = model
     os.umask(0o077)
     APP_HOME.mkdir(mode=0o700, parents=True, exist_ok=True)
     with ThreadingHTTPServer(("127.0.0.1", args.port), Handler) as server:
