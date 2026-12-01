@@ -519,7 +519,8 @@ class AgentRuntime:
         status = s["status"]
         reply["status"] = status
         if status == "ready" and s["history"][-1]["role"] == "assistant":
-            reply["spoken"] = s["history"][-1]["content"][:800]
+            from voice_review import latest
+            reply["spoken"] = latest(s)["spoken"]
         elif status == "approval_required":
             reply["spoken"] = "Say review pending action to hear the details, or open Assistant on your phone."
         elif status != "busy" and s["detail"]:

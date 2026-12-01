@@ -1,3 +1,4 @@
+import json
 from pathlib import Path
 import tempfile
 import threading
@@ -94,6 +95,29 @@ class VoiceReviewTests(unittest.TestCase):
         before = self.rt.get("main")
         self.assertEqual(self.rt.voice("main", "Daybook update?")["spoken"], "Fixture answer.")
         self.assertEqual(self.rt.get("main"), before)
+
+    def test_restaurant_handoff_reads_details_for_update_and_saved_request_retry(self):
+        query = {"query": "Fixture Bistro", "city": "Test City", "date": "2030-12-12",
+                 "time": "19:00", "party_size": 3}
+        state = self.rt._load("main")
+        user = {"role": "user", "content": "Find dinner", "voice_id": "fixture-restaurant"}
+        receipt = {"role": "tool", "tool_name": "search_restaurants", "outcome": "handoff",
+                   "content": json.dumps({"status": "handoff", "query": query})}
+        answer = {"role": "assistant", "content": "Options are in the OpenTable app. https://fixture.invalid/"}
+        state["history"] = [user, receipt, answer]
+        self.rt._save(state)
+        expected = self.rt.voice("main", "Daybook update")["spoken"]
+        for detail in ("Fixture Bistro", "Test City", "2030-12-12", "19:00", "party of 3", "on your phone"):
+            self.assertIn(detail, expected)
+        self.assertNotIn("https", expected)
+        self.assertEqual(self.rt.voice("main", "Find dinner", "fixture-restaurant")["spoken"], expected)
+        state["history"].extend([{"role": "user", "content": "Another request"}, answer])
+        self.rt._save(state)
+        self.assertEqual(self.rt.voice("main", "Daybook update")["spoken"], answer["content"])
+        state["history"] = [user, receipt, {"role": "tool", "tool_name": "task_list", "outcome": "read",
+                                            "content": "{}"}, answer]
+        self.rt._save(state)
+        self.assertEqual(self.rt.voice("main", "Daybook update")["spoken"], answer["content"])
 
     def test_review_never_repeats_a_model_claim_as_a_pending_action(self):
         self.rt.model = lambda *_: {"content": "Waiting for confirmation of the email send operation."}
