@@ -42,7 +42,8 @@ TOOLS = [
     tool("local_event_create", "Add an event to the local Daybook calendar. Read today_brief for the "
          "workspaceVersion before proposing. Supply time and endTime for timed events; all-day endDate "
          "is exclusive. An omitted endDate defaults to the same day (next day for all-day).",
-         {**EVENT, "expected_version": {"type": "integer", "minimum": 0}},
+         {**EVENT, "expected_version": {"type": "integer", "minimum": 0,
+                                        "description": "Call today_brief and copy its workspaceVersion here."}},
          ["title", "date", "expected_version"], approval=True, mutates=True),
     tool("local_event_update", "Edit a selected local calendar event. Get its ID, expected title and "
          "review token from today_brief, then supply only the edited fields.",
