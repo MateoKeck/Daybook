@@ -1,6 +1,8 @@
 # Restaurant reservations
 
-Without credentials, restaurant search opens [OpenTable](https://www.opentable.com/) or its [San Francisco directory](https://www.opentable.com/metro/san-francisco-restaurants). The handoff shows the requested restaurant or cuisine, city, date, time, and party size so you can complete the booking there. Opening the directory leaves the request unbooked.
+When a booking provider is unavailable, ask Daybook for a restaurant or cuisine, city, local date, time and party size. Open the same Assistant conversation on your phone and tap **Check tables on OpenTable**. The search link carries those details to OpenTable when you tap it. Check the displayed location and time before selecting a table. Your requested details stay visible in Daybook if the booking site asks you to enter them again. Finish the booking on the provider’s page to obtain its confirmation.
+
+The browser-only reservation form also prepares an OpenTable search. If you supply a venue’s own booking URL, Daybook opens that page and lets you copy the details separately.
 
 ## Connect an operator's booking service
 

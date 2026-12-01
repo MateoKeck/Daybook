@@ -3,6 +3,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
+from urllib.parse import parse_qs, urlsplit
 
 import reservation_tools as r
 
@@ -29,7 +30,10 @@ class RestaurantTests(unittest.TestCase):
         with patch.dict(os.environ, DAYBOOK_BOOKING_ENDPOINT=""), patch.object(r,"post") as send:
             f = r.execute("search_restaurants", self.query)
             self.assertEqual(f["status"],"handoff")
-            self.assertTrue(f["url"].startswith("https://www.opentable.com/"))
+            target = urlsplit(f["url"])
+            self.assertEqual((target.scheme, target.netloc, target.path), ("https", "www.opentable.com", "/s/"))
+            self.assertEqual(parse_qs(target.query), {"term": ["Italian San Francisco"],
+                                                      "dateTime": ["2030-01-02T19:00"], "covers": ["2"]})
             send.assert_not_called()
 
     def test_only_free_unexpired_offers(self):

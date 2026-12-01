@@ -128,7 +128,7 @@ def _readiness(name, calendars):
         if configured:
             return True, "An operator booking endpoint is configured."
         if name == "search_restaurants":
-            return True, "Only a browser search handoff is configured; live availability is unavailable."
+            return True, "Ready to create a prefilled OpenTable search card in Assistant on the user's phone. Opening the card lets the user check available tables. The search itself makes no reservation."
         return False, "Configure a booking provider or use the restaurant search handoff."
     return True, "Available."
 

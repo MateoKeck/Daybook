@@ -8,7 +8,7 @@ from pathlib import Path
 import re
 import sqlite3
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener, ProxyHandler
 from uuid import UUID, uuid4
 
@@ -21,7 +21,7 @@ def tool(name, description, fields, approval=False):
 
 string = {"type": "string"}
 TOOLS = [
-    tool("search_restaurants", "Look up restaurant availability. Use the location's local date and time.",
+    tool("search_restaurants", "Find dining options for a requested restaurant or cuisine, city, local date, time and party size. Call this read-only tool to show the options in the phone conversation.",
          dict(query=string, city=string, date=string, time=string, party_size={"type": "integer"})),
     tool("book_restaurant", "Book one returned offer. Show its complete terms for approval. Reuse the request UUID for retries.",
          dict(offer_id=string, terms=string, request_id=string), True),
@@ -106,11 +106,17 @@ def query_fields(args):
                 date=day, time=hour, party_size=party)
 
 
+def search_url(query):
+    term = f"{query['query']} {query['city']}"
+    return "https://www.opentable.com/s/?" + urlencode({
+        "term": term, "dateTime": f"{query['date']}T{query['time']}", "covers": query["party_size"]})
+
+
 def search(base, args):
     query = query_fields(args)
-    handoff = "https://www.opentable.com/metro/san-francisco-restaurants" if query["city"].lower() in {"san francisco", "sf"} else "https://www.opentable.com/"
+    handoff = search_url(query)
     fallback = dict(status="handoff", url=handoff, query=query,
-                    message="Open restaurant search, enter these details, and finish with the restaurant.")
+                    message="Open the OpenTable search in your Daybook conversation to check tables and finish booking.")
     if not base:
         return fallback
     try:

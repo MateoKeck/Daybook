@@ -66,15 +66,24 @@ window.DaybookHandoff = (() => {
     }));
     show();
   }
+  function restaurantSearchUrl({query, city, date, time, party_size}) {
+    const url = new URL('https://www.opentable.com/s/');
+    const term = [query, city].filter(Boolean).join(' ');
+    if(term)url.searchParams.set('term', term);
+    if(date && time)url.searchParams.set('dateTime', date + 'T' + time);
+    if(party_size)url.searchParams.set('covers', String(party_size));
+    return url.href;
+  }
   function reservation(text) {
     const {form,controls,status,show} = dialog('Prepare a reservation');
-    const venue = field(form,'Venue',node('input',{required:true,maxLength:200}));
+    const venue = field(form,'Restaurant or cuisine',node('input',{required:true,maxLength:160}));
+    const city = field(form,'City',node('input',{maxLength:120}));
     const date = field(form,'Date',node('input',{type:'date',required:true}));
     const time = field(form,'Time',node('input',{type:'time',required:true}));
     const party = field(form,'Party size',node('input',{type:'number',value:'2',min:'1',max:'999',step:'1',required:true}));
     const details = field(form,'Request or notes',node('textarea',{rows:3,value:text}));
     const site = field(form,'Booking page (optional)',node('input',{type:'url',placeholder:'https://…'}));
-    const summary = ()=>[venue.value,date.value+' at '+time.value,'Party of '+party.value,details.value].filter(Boolean).join('\n');
+    const summary = ()=>[venue.value,city.value,date.value+' at '+time.value,'Party of '+party.value,details.value].filter(Boolean).join('\n');
     controls.append(button('Copy booking details',async()=>{
       if(!form.reportValidity())return;
       try {
@@ -86,8 +95,11 @@ window.DaybookHandoff = (() => {
       }
     },true),button('Open booking service',()=>{
       if(!site.value.trim()){
-        window.open('https://www.opentable.com/','_blank','noopener,noreferrer');
-        status.textContent='Choose a venue and confirm on OpenTable. You can copy your details here.';
+        if(!party.reportValidity())return;
+        const url = restaurantSearchUrl({query:venue.value.trim(),city:city.value.trim(),date:date.value,
+          time:time.value,party_size:party.value});
+        window.open(url,'_blank','noopener,noreferrer');
+        status.textContent='Check the search details on OpenTable and choose a table. You can copy your details here.';
         return;
       }
       let url;
@@ -136,5 +148,5 @@ window.DaybookHandoff = (() => {
     fn(String(text??''));
     return true;
   }
-  return {open};
+  return {open, restaurantSearchUrl};
 })();

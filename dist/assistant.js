@@ -64,6 +64,13 @@ window.DaybookExtra = (() => {
       const url=part.replace(/[).,;]+$/,'');return '<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer">'+html(url)+'</a>'+html(part.slice(url.length));
     }).join('');
   }
+  function restaurantSearches(message){
+    return (message.restaurant_searches || []).map(search=>{
+      const url = window.DaybookHandoff.restaurantSearchUrl(search);
+      const details = search.query+' in '+search.city+' · '+search.date+' at '+search.time+' · Party of '+search.party_size;
+      return '<p>'+html(details)+'</p><a class="dbx-btn" href="'+html(url)+'" target="_blank" rel="noopener noreferrer">Check tables on OpenTable</a>';
+    }).join('');
+  }
   function toolLabel(name){return String(name||'action').replace(/[_-]+/g,' ');}
   function approvalBox(){
     const action=session?.pending;
@@ -79,7 +86,7 @@ window.DaybookExtra = (() => {
     const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
     const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
-      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox():'')+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+

@@ -49,18 +49,44 @@ def _receipt(message):
     return leaf, data
 
 
+def _restaurant_search(message):
+    if message.get("tool_name") != "search_restaurants" or message.get("outcome") not in {"handoff", "read"}:
+        return None
+    from reservation_tools import query_fields
+    try:
+        result = json.loads(message["content"])
+        if not isinstance(result, dict) or result.get("status") not in {"available", "handoff", "no_availability"}:
+            return None
+        return query_fields(result["query"])
+    except (TypeError, ValueError, KeyError):
+        return None
+
+
 def messages(history):
     visible = []
     pending = []
+    searches = []
+
+    def attach(item):
+        if pending:
+            item["artifacts"] = pending.copy()
+            pending.clear()
+        if searches:
+            item["restaurant_searches"] = searches.copy()
+            searches.clear()
+        return item
 
     def remaining():
-        if pending:
-            visible.append({"role": "assistant", "content": "Your files are ready.", "artifacts": pending.copy()})
-            pending.clear()
+        if pending or searches:
+            summary = "Your files are ready." if pending else "Your restaurant search is ready."
+            visible.append(attach({"role": "assistant", "content": summary}))
 
     for index, message in enumerate(history):
         role = message["role"]
         if role == "tool":
+            search = _restaurant_search(message)
+            if search and search not in searches:
+                searches.append(search)
             receipt = _receipt(message)
             if receipt:
                 pending.append({"item": index, "filename": receipt[0]})
@@ -68,10 +94,7 @@ def messages(history):
             if role == "user":
                 remaining()
             item = {"role": role, "content": message["content"]}
-            if role == "assistant" and pending:
-                item["artifacts"] = pending.copy()
-                pending.clear()
-            visible.append(item)
+            visible.append(attach(item) if role == "assistant" else item)
     remaining()
     return visible
 
