@@ -29,6 +29,8 @@ For a behavioral test, run `DAYBOOK_OLLAMA_MODEL=qwen3:4b-instruct python3 check
 
 If the check passes but a normal conversation times out, the larger set of tools can take longer for a CPU-only model to process. Daybook waits 90 seconds for each local model response by default. To allow six minutes per response, run `export DAYBOOK_OLLAMA_TIMEOUT_SECONDS=360` in the same terminal before starting the server or running the check. The Siri shortcut can acknowledge a saved request while the model continues working.
 
+If your local model reads the information it needs but stops before using the next tool, try running `export DAYBOOK_OLLAMA_AVAILABLE_TOOLS_ONLY=1` before starting Daybook. This sends Ollama only the tools available in the current workspace. For example, an unconnected restaurant search can still prepare a phone handoff, while booking requires a configured provider. Apps & agents and the manual tool list continue to show connection readiness, and important actions still require exact approval. The default sends the full catalog. Unset the variable and restart Daybook to return to that setting.
+
 Open **Assistant**, type a request or choose **Dictate**. The conversation persists across sessions. When the assistant needs to send, book, or modify a file or calendar, it shows the proposed arguments. You can approve, decline, or use **Choose an action** to authorize specified details upfront. If a provider times out after a submission, check the destination before retrying. Without a model, built-in commands and the local tool picker remain available.
 
 ## Connect your devices and apps

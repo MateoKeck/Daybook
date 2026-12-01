@@ -89,6 +89,8 @@ def ollama(messages, definitions):
     model = os.environ.get("DAYBOOK_OLLAMA_MODEL")
     if not model:
         raise ModelUnavailable()
+    if os.getenv("DAYBOOK_OLLAMA_AVAILABLE_TOOLS_ONLY") == "1":
+        definitions = [d for d in definitions if d.get("available", True)]
     payload = {"model": model, "stream": False, "messages": messages,
                "tools": [{"type": "function", "function": {k: d[k] for k in ("name", "description", "parameters")}}
                          for d in definitions]}
