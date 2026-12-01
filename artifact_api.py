@@ -49,8 +49,9 @@ def _receipt(message):
     return leaf, data
 
 
-def _restaurant_search(message):
-    if message.get("tool_name") != "search_restaurants" or message.get("outcome") not in {"handoff", "read"}:
+def restaurant_search_details(message):
+    if (message.get("role") != "tool" or message.get("tool_name") != "search_restaurants"
+            or message.get("outcome") not in {"handoff", "read"}):
         return None
     from reservation_tools import query_fields
     try:
@@ -84,7 +85,7 @@ def messages(history):
     for index, message in enumerate(history):
         role = message["role"]
         if role == "tool":
-            search = _restaurant_search(message)
+            search = restaurant_search_details(message)
             if search and search not in searches:
                 searches.append(search)
             receipt = _receipt(message)

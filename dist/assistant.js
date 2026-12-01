@@ -37,6 +37,7 @@ window.DaybookExtra = (() => {
   const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
   let session = null, readPromise = null, agentBusy = false, agentError = '', needsRefresh = false;
   let composerText = '', dictation = null;
+  let refreshTimer, actionRevision = 0;
   const handoffLabels = {email:'Compose email',reservation:'Find a reservation',file:'Edit a text file'};
   function redrawChat(){
     if(!inAssistant())return;
@@ -48,14 +49,50 @@ window.DaybookExtra = (() => {
     if(result?.session_id!=='main' || !Array.isArray(result.messages))throw Error('Daybook received an incomplete conversation. Refresh its status before continuing.');
     session=result;agentError='';needsRefresh=false;
   }
+  function refreshVisibleConversation(){
+    clearTimeout(refreshTimer);
+    if(!document.hidden && inAssistant() && hasTools())void readSession(true);
+  }
+  function scheduleBusyRefresh(){
+    clearTimeout(refreshTimer);
+    if(session?.status==='busy' && !needsRefresh && !agentBusy && !document.hidden && inAssistant()){
+      refreshTimer=setTimeout(refreshVisibleConversation, 5000);
+    }
+  }
+  document.addEventListener('visibilitychange',refreshVisibleConversation);
+  window.addEventListener('online',refreshVisibleConversation);
+  window.addEventListener('pageshow',event=>{if(event.persisted)refreshVisibleConversation();});
   async function readSession(force=false){
     if(readPromise)return readPromise;
     if(agentBusy||(!force&&(session||needsRefresh)))return;
+    const revision=actionRevision;
+    let changed=false;
     readPromise=(async()=>{
-      try{acceptSession(await api('agent?session_id=main'));}
-      catch(error){agentError=error.message;needsRefresh=true;}
+      try{
+        const result=await api('agent?session_id=main');
+        if(revision!==actionRevision)return;
+        changed=needsRefresh || JSON.stringify(result)!==JSON.stringify(session);
+        acceptSession(result);
+      }catch(error){
+        if(revision!==actionRevision)return;
+        changed=!needsRefresh || agentError!==error.message;
+        agentError=error.message;needsRefresh=true;
+      }
     })();
-    try{await readPromise;}finally{readPromise=null;redrawChat();}
+    try{await readPromise;}finally{
+      readPromise=null;
+      if(changed && inAssistant()){
+        const input=el().querySelector('#dbx-compose textarea');
+        const selection=input && document.activeElement===input ? [input.selectionStart,input.selectionEnd] : null;
+        redrawChat();
+        if(selection){
+          const replacement=el().querySelector('#dbx-compose textarea');
+          replacement.focus({preventScroll:true});
+          replacement.setSelectionRange(...selection);
+        }
+      }
+      scheduleBusyRefresh();
+    }
   }
   function richText(text){
     // The model supplies untrusted plain text. Only HTTP(S) links are interactive.
@@ -92,11 +129,13 @@ window.DaybookExtra = (() => {
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
       '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+'</div>'+
       (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
+      (tools&&!details?btn('Refresh conversation','agent-refresh','',agentBusy?'disabled':''):'')+
       (!model?'<details class="dbx-permission"><summary>More actions</summary><div class="dbx-chips">'+Object.entries(handoffLabels).map(([k,v])=>btn(v,'handoff','','data-kind="'+k+'"')).join('')+'</div><p>To authorize a calendar request immediately, include the exact details. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.”</p></details>':'')+
       '<form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="What would you like to get done?">'+html(composerText)+'</textarea></label><div class="dbx-sendrow">'+btn(dictation?'Stop dictation':'Dictate','dictate')+'<button type="submit" class="dbx-btn primary" '+(sending||agentBusy||model&&locked?'disabled':'')+'>'+ (sending||agentBusy?'Working…':'Send request')+'</button></div></form></section>';
   }
   async function agentAction(endpoint,payload){
     if(agentBusy || sending)return;
+    actionRevision++;
     agentBusy=true;redrawChat();
     try{
       acceptSession(await api('agent/'+endpoint,'POST',{session_id:'main',...payload}));
@@ -104,7 +143,7 @@ window.DaybookExtra = (() => {
     }catch(e){
       agentError=e.message+' Refresh the conversation status before submitting another action.';
       needsRefresh=true;
-    }finally{agentBusy=false;redrawChat();}
+    }finally{agentBusy=false;redrawChat();scheduleBusyRefresh();}
   }
   async function sendAgent(text){
     if(agentBusy||sending)return;
@@ -423,7 +462,7 @@ window.DaybookExtra = (() => {
     if(view==='assistant'){
       const request=pendingText;pendingText='';pane.innerHTML=assistant();
       if(request){handleRequest(request);return;}
-      if(hasTools()&&!session&&!readPromise&&!needsRefresh)readSession();
+      refreshVisibleConversation();
     }
     if(view==='connections')pane.innerHTML=connections();
     if(view==='approvals'){

@@ -6,7 +6,8 @@ from concurrent.futures import Future, TimeoutError as WaitTimeout
 from threading import Event, Thread
 from time import time
 
-from agent_runtime import SessionBusy
+from agent_runtime import AgentRuntime, SessionBusy
+from artifact_api import restaurant_search_details
 
 DIGITS = "zero one two three four five six seven eight nine".split()
 FALLBACK = "Open Assistant on your phone to review all the details of this action."
@@ -63,6 +64,14 @@ def latest(state):
     if status == "ready":
         messages = state["history"]
         if messages and messages[-1]["role"] == "assistant":
+            receipts = AgentRuntime._turn_results(state)
+            if len(receipts) == 1 and receipts[0].get("outcome") == "handoff":
+                search = restaurant_search_details(receipts[0])
+                if search:
+                    return response(status, f"Your search for {search['query']} "
+                                    f"in {search['city']} on {search['date']} at {search['time']}, "
+                                    f"party of {search['party_size']}, is ready. Open Assistant on your phone "
+                                    "and tap Check tables on OpenTable for current availability.")
             answer = messages[-1]["content"]
             if len(answer) > 800:
                 answer = answer[:740] + " Open Assistant on your phone for the full response."
