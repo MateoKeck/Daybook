@@ -79,6 +79,12 @@ def validate_args(args, schema):
         kind = spec.get("type")
         if isinstance(kind, str) and kind in types and type(value) not in types[kind]:
             raise ValueError("Tool argument has the wrong type.")
+        if isinstance(value, str):
+            bad_length = len(value) < spec.get("minLength", 0) or (
+                "maxLength" in spec and len(value) > spec["maxLength"])
+            if bad_length or ("pattern" in spec and not re.search(spec["pattern"], value)):
+                hint = spec.get("description", "Check the field format and length.")
+                raise ValueError(f"Invalid {key}. {hint}")
         if "enum" in spec and value not in spec["enum"]:
             raise ValueError("Unsupported value for tool argument.")
 
@@ -558,12 +564,21 @@ class AgentRuntime:
             raise RuntimeError("Invalid stored proposal.")
         s.update(pending=None, status="busy", detail="")
         if approve:
-            reason = self._unavailable(self._definitions().get(call["name"]))
+            definition = self._definitions().get(call["name"])
+            reason = self._unavailable(definition)
             if reason:
                 self._tool_result(s, call["name"], {"error": reason}, "unavailable")
                 self._save(s)
             else:
-                self._execute(s, call, True)
+                # Saved proposals may predate the current tool schema. Never silently
+                # change the arguments that the user reviewed.
+                try:
+                    validate_args(call["arguments"], definition["parameters"])
+                except ValueError as exc:
+                    self._tool_result(s, call["name"], {"error": str(exc)}, "failed")
+                    self._save(s)
+                else:
+                    self._execute(s, call, True)
             if s["status"] == "uncertain":
                 return
         else:
