@@ -33,6 +33,8 @@ If your local model reads the information it needs but stops before using the ne
 
 Open **Assistant**, type a request or choose **Dictate**. The conversation persists across sessions. When the assistant needs to send, book, or modify a file or calendar, it shows the proposed arguments. You can approve, decline, or use **Choose an action** to authorize specified details upfront. If a provider times out after a submission, check the destination before retrying. Without a model, built-in commands and the local tool picker remain available.
 
+Try “Give me my morning briefing. What needs my attention?” In one read, the assistant can see your local and connected calendars, overdue work, tasks and reminders due that day, and the forecast. Each group includes its total and up to five items. The briefing skips sample items and completed tasks. You can follow up in the same conversation to plan around a meeting or prepare a calendar change for review.
+
 ## Connect your devices and apps
 
 | What you want to do | Setup and limits |

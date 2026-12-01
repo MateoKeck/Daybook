@@ -31,8 +31,9 @@ def tool(name, description, props, required=(), *, approval=False, mutates=False
 
 TOOLS = [
     tool("today_brief", "Read Daybook tasks due or overdue, local events, and connected provider events "
-         "for a date. Label samples explicitly and report unavailable calendars. Includes review tokens "
-         "and workspaceVersion. Use weather_forecast for weather.", {"date": DATE}),
+         "for a date. For a morning briefing or 'what needs my attention', set briefing=true to get the "
+         "agenda, outstanding work and forecast together. Otherwise return detailed rows, sample labels, "
+         "review tokens and workspaceVersion.", {"date": DATE, "briefing": {"type": "boolean"}}),
     tool("weather_forecast", "Read current conditions and seven daily forecasts for the configured location. "
          "Optional date selects one daily forecast. Times are local to the forecast location.", {"date": DATE}),
     tool("task_complete", "Mark this exact Daybook task completed; pick its ID, expected title and "
@@ -112,9 +113,39 @@ def brief(args):
             calendars[calendar] = {"status": "connected", "events": rows}
         except Exception:
             calendars[calendar] = {"status": "unavailable"}
-    return {"date": day, "workspaceVersion": snapshot["version"], "localEvents": sorted(events, key=lambda x: x.get("time","")),
-            "tasks": sorted(tasks, key=lambda x: (x["date"], x.get("time",""))), "providerCalendars": calendars,
+    events.sort(key=lambda event: event.get("time", ""))
+    tasks.sort(key=lambda task: (task["date"], task.get("time", "")))
+    if args.get("briefing"):
+        return personal_brief(day, events, tasks, calendars)
+    return {"date": day, "workspaceVersion": snapshot["version"], "localEvents": events,
+            "tasks": tasks, "providerCalendars": calendars,
             "sampleNotice": "Rows marked sample are examples." if any(i["sample"] for i in tasks + events) else None}
+
+
+def personal_brief(day, events, tasks, calendars):
+    def highlights(rows, fields):
+        # Keep a busy calendar from crowding deadlines and other sources out of a spoken brief.
+        return {"total": len(rows), "items": [
+            {key: row[key] for key in fields if key in row} for row in rows[:5]]}
+
+    agenda = {"daybook": highlights([e for e in events if not e["sample"]],
+                                     ("title", "scope", "date", "time", "endDate", "endTime", "allDay"))}
+    for provider, calendar in calendars.items():
+        source = {"status": calendar["status"]}
+        if source["status"] == "connected":
+            source.update(highlights(calendar["events"], ("title", "scope", "start", "end", "allDay")))
+        agenda[provider] = source
+    outstanding = [t for t in tasks if not t["sample"] and not t.get("done")]
+    task_fields = ("title", "date", "time", "kind", "scope")
+    try:
+        weather = forecast({"date": day})
+    except ValueError:
+        # Invalid location settings must not hide the day's agenda.
+        weather = {"status": "unavailable", "error": "Check the Daybook weather location settings."}
+    return {"date": day, "agenda": agenda,
+            "overdue": highlights([t for t in outstanding if t["date"] < day], task_fields),
+            "dueToday": highlights([t for t in outstanding if t["date"] == day], task_fields),
+            "forecast": {key: value for key, value in weather.items() if key != "current"}}
 
 
 class NoRedirect(HTTPRedirectHandler):

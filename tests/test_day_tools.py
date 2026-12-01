@@ -40,6 +40,45 @@ class DayToolsTests(unittest.TestCase):
         self.assertEqual([x["id"] for x in result["tasks"]], ["z","x"])
         self.assertEqual(result["providerCalendars"], {"apple":{"status":"disconnected"},"google":{"status":"unavailable"}})
 
+    def test_personal_brief_combines_calendars_deadlines_and_requested_day_forecast(self):
+        day = "2026-12-01"
+        self.rows["tasks"].extend([
+            {"title": "Completed call", "date": day, "done": True},
+            *[{"title": f"Reminder {i}", "date": day, "time": f"0{i}:00", "kind": "reminder"}
+              for i in range(1, 7)]])
+        self.rows["events"].append({"title": "Lunch", "date": day, "time": "12:00"})
+        self.store.save_workspace({"version": 1, "state": self.rows})
+        self.status.return_value = {"google": True, "apple": False}
+        meeting = {"title": "Review", "start": day + "T10:00:00-08:00", "end": day + "T11:00:00-08:00",
+                   "scope": "work", "etag": "test-version"}
+        forecast = {"status": "available", "daily": [{"date": day, "high": 61}], "current": {"temperature": 50}}
+        with patch.object(tools.calendar_api, "list_events", return_value=[meeting]), \
+             patch.object(tools, "forecast", return_value=forecast) as lookup:
+            report = tools.execute("today_brief", {"date": day, "briefing": True})
+            detailed = self.brief()
+        lookup.assert_called_once_with({"date": day})
+        self.assertEqual(report["forecast"], {"status": "available", "daily": forecast["daily"]})
+        self.assertEqual([r["title"] for r in report["overdue"]["items"]], ["Read"])
+        self.assertEqual(report["dueToday"]["total"], 6)
+        self.assertEqual([r["title"] for r in report["dueToday"]["items"]], [f"Reminder {i}" for i in range(1, 6)])
+        self.assertEqual(report["agenda"]["daybook"]["items"], [{"title": "Lunch", "date": day, "time": "12:00"}])
+        self.assertEqual(report["agenda"]["google"]["items"][0]["title"], "Review")
+        self.assertNotIn("etag", report["agenda"]["google"]["items"][0])
+        self.assertEqual(report["agenda"]["apple"], {"status": "disconnected"})
+        self.assertEqual(detailed["workspaceVersion"], 2)
+        self.assertIn("review_token", detailed["tasks"][0])
+        self.assertEqual(self.store.workspace()["version"], 2)
+
+    def test_brief_keeps_tasks_when_calendar_or_weather_is_unavailable(self):
+        self.status.return_value = {"google": True, "apple": False}
+        with patch.object(tools.calendar_api, "list_events", side_effect=OSError()), \
+             patch.object(tools, "forecast", side_effect=ValueError("bad coordinates")):
+            report = tools.execute("today_brief", {"date": "2026-12-01", "briefing": True})
+        self.assertEqual(report["overdue"]["total"], 1)
+        self.assertEqual(report["agenda"]["google"], {"status": "unavailable"})
+        self.assertEqual(report["forecast"]["status"], "unavailable")
+        self.assertEqual(report["dueToday"]["total"], 0)
+
     def test_reviewed_task_mutations_preserve_unrelated_fields(self):
         row = self.brief()["tasks"][1]
         pick = {"id":"x","expected_title":"Run","review_token":row["review_token"]}
