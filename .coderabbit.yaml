@@ -1,0 +1,4 @@
+reviews:
+  path_filters:
+    # Daybook's dist directory contains the hand-written frontend.
+    - "**/dist/**"

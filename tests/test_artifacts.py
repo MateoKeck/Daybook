@@ -48,6 +48,17 @@ class ArtifactsTest(unittest.TestCase):
             self.assertFalse(any("restaurant_searches" in item for item in messages([bad])))
         self.assertEqual(messages([receipt])[0]["restaurant_searches"], [query])
 
+    def test_provider_search_results_keep_the_phone_handoff(self):
+        query = {"query": "Fixture Bistro", "city": "Test City", "date": "2030-12-12",
+                 "time": "18:30", "party_size": 2}
+        for status, offers in (("available", [{"offer_id": "fixture-id"}]), ("no_availability", [])):
+            with self.subTest(status=status):
+                result = {"status": status, "offers": offers, "query": query}
+                receipt = {"role": "tool", "tool_name": "search_restaurants", "outcome": "read",
+                           "content": json.dumps(result)}
+                visible = messages([receipt, {"role": "assistant", "content": "Check your dining options."}])
+                self.assertEqual(visible[0]["restaurant_searches"], [query])
+
     def test_download_from_confirmed_create_only(self):
         args = {"path": "Notes.md", "content": "Coffee ☕\r\n"}
         response = self.runtime.manual("main", "file_create", args)

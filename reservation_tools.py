@@ -21,7 +21,7 @@ def tool(name, description, fields, approval=False):
 
 string = {"type": "string"}
 TOOLS = [
-    tool("search_restaurants", "Look up restaurant availability. Use the location's local date and time.",
+    tool("search_restaurants", "Find dining options for a requested restaurant or cuisine, city, local date, time and party size. Call this read-only tool to show the options in the phone conversation.",
          dict(query=string, city=string, date=string, time=string, party_size={"type": "integer"})),
     tool("book_restaurant", "Book one returned offer. Show its complete terms for approval. Reuse the request UUID for retries.",
          dict(offer_id=string, terms=string, request_id=string), True),

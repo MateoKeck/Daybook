@@ -55,7 +55,7 @@ def _restaurant_search(message):
     from reservation_tools import query_fields
     try:
         result = json.loads(message["content"])
-        if not isinstance(result, dict) or result.get("status") not in {"handoff", "no_availability"}:
+        if not isinstance(result, dict) or result.get("status") not in {"available", "handoff", "no_availability"}:
             return None
         return query_fields(result["query"])
     except (TypeError, ValueError, KeyError):
