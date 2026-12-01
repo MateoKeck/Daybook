@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+from threading import Thread
+from time import time
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -113,11 +115,11 @@ class AgentRuntime:
             raise ValueError("Invalid conversation identifier.")
 
     @contextmanager
-    def _lock(self, sid):
+    def _lock(self, sid, timeout=0):
         self._check_id(sid)
         # Independent databases act as crash-released per-session process locks.
         path = self.lockdir / (sha256(sid.encode()).hexdigest() + ".sqlite")
-        with closing(sqlite3.connect(path, timeout=0)) as lock:
+        with closing(sqlite3.connect(path, timeout=timeout)) as lock:
             try:
                 lock.execute("BEGIN IMMEDIATE")
             except sqlite3.OperationalError as exc:
@@ -270,7 +272,7 @@ class AgentRuntime:
                     break
         messages = [{"role": "system", "content": SYSTEM + "\nLocal time: " + local_clock()}]
         for item in history[start:]:
-            message = {k: v for k, v in item.items() if k != "outcome"}
+            message = {k: v for k, v in item.items() if k not in {"outcome", "voice_id", "received_at"}}
             if message["role"] == "tool":
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
                                            "execution_status": item.get("outcome", "reported")})
@@ -397,10 +399,107 @@ class AgentRuntime:
             self._drive(s)
         return self._act(sid, start)
 
+    @staticmethod
+    def _voice_receipt(s, text, request_id):
+        """Explicit keys are stable; plain dictation can safely repeat the same text briefly."""
+        for m in reversed(s["history"]):
+            if "voice_id" not in m:
+                continue
+            if request_id is not None:
+                if request_id != m["voice_id"]:
+                    continue
+                if m["content"] != text:
+                    raise ValueError("This request ID already belongs to different dictation.")
+                return request_id
+            if time() - m["received_at"] <= 90 and m["content"] == text:
+                return m["voice_id"]
+        return None
+
+    def _run_saved_voice(self, sid, key):
+        # Only a request which has never started can be claimed automatically.
+        # A process interruption during dispatch uses the normal recovery/approval path.
+        try:
+            with self._lock(sid, timeout=1):
+                s = self._load(sid)
+                if s.get("queued_voice") != key:
+                    return
+                s.pop("queued_voice")
+                self._save(s)
+                self._drive(s)
+        except SessionBusy:
+            # Another process or a Resume request owns this conversation.
+            return
+
+    def _start_voice(self, sid, key):
+        worker = Thread(target=self._run_saved_voice, args=(sid, key), daemon=True)
+        worker.start()
+        return worker
+
+    def recover_saved_voice(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            waiting = db.execute(
+                "SELECT id, json_extract(state, '$.queued_voice') FROM agent_sessions "
+                "WHERE json_type(state, '$.queued_voice') = 'text'").fetchall()
+        for sid, key in waiting:
+            self._start_voice(sid, key)
+
+    def voice(self, sid, text, request_id=None):
+        self._check_id(sid)
+        if not isinstance(text, str) or not text.strip() or len(text) > 8000:
+            raise ValueError("Enter dictation of up to 8,000 characters.")
+        text = text.strip()
+        if request_id is not None and (not isinstance(request_id, str)
+                or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", request_id)):
+            raise ValueError("Use a request ID of 8 to 100 letters, digits, hyphens, or underscores.")
+
+        try:
+            with self._lock(sid, timeout=0.1):
+                s = self._load(sid)
+                key = self._voice_receipt(s, text, request_id)
+                if key:
+                    return self._voice_ack(sid, key, True)
+                if s["pending"] or s["queue"] or s["executing"] or s["status"] == "busy":
+                    return self._voice_busy()
+                key = request_id or uuid4().hex
+                s["history"].append({"role": "user", "content": text, "voice_id": key, "received_at": time()})
+                s.update(queued_voice=key, steps=0, manual=False, preauth=None, status="busy", detail="")
+                self._save(s)
+        except SessionBusy:
+            key = self._voice_receipt(self._load(sid), text, request_id)
+            return self._voice_ack(sid, key, True) if key else self._voice_busy()
+
+        worker = self._start_voice(sid, key)
+        worker.join(timeout=0.75)
+        return self._voice_ack(sid, key, False)
+
+    @staticmethod
+    def _voice_busy():
+        return {"accepted": False, "status": "busy",
+                "spoken": "This request was not saved. Check the current conversation in Daybook before trying again."}
+
+    def _voice_ack(self, sid, key, duplicate):
+        s = self._load(sid)
+        last_user = next(m for m in reversed(s["history"]) if m["role"] == "user")
+        reply = {"accepted": True, "request_id": key, "duplicate": duplicate,
+                 "spoken": "Request saved. Check Assistant on your phone for the result."}
+        if last_user.get("voice_id") != key:
+            return {**reply, "status": "previous", "spoken": "Daybook already received that request."}
+        status = s["status"]
+        reply["status"] = status
+        if status == "ready" and s["history"][-1]["role"] == "assistant":
+            reply["spoken"] = s["history"][-1]["content"][:800]
+        elif status == "approval_required":
+            reply["spoken"] = "Open Assistant on your phone to review the proposed action."
+        elif status != "busy" and s["detail"]:
+            reply["spoken"] = s["detail"][:800]
+        return reply
+
     def resume(self, sid):
         def run(s):
             if not s["pending"] and s["status"] in {"busy", "model_error", "model_unavailable"}:
+                s.pop("queued_voice", None)
                 s.update(status="busy", detail="")
+                self._save(s)
                 self._drive(s)
         return self._act(sid, run)
 

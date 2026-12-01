@@ -12,7 +12,7 @@ class ShortcutTest(unittest.TestCase):
         self.assertEqual([a["WFWorkflowActionIdentifier"].split(".")[-1] for a in actions],
                          ["dictatetext", "downloadurl", "getvalueforkey", "speaktext"])
         dictate, post, lookup, speak = [a["WFWorkflowActionParameters"] for a in actions]
-        self.assertEqual(post["WFURL"], "https://daybook.invalid/api/agent/turn")
+        self.assertEqual(post["WFURL"], "https://daybook.invalid/api/agent/voice")
         self.assertEqual((post["WFHTTPMethod"],post["WFHTTPBodyType"]), ("POST","JSON"))
         fields = {row["WFKey"]["Value"]["string"]:row["WFValue"]["Value"] for row in
                   post["WFJSONValues"]["Value"]["WFDictionaryFieldValueItems"]}
