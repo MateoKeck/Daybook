@@ -358,6 +358,10 @@ class Handler(SimpleHTTPRequestHandler):
         runtime = self.server.agent
         sid = body.get("session_id", "main")
         try:
+            if path == "/api/agent/voice":
+                if set(body) - {"text", "session_id", "request_id"}:
+                    raise Problem("Voice requests accept text, session_id and an optional request_id.")
+                return runtime.voice(sid, body.get("text"), body.get("request_id"))
             if path == "/api/agent/turn":
                 result = runtime.turn(sid, body.get("text"), body.get("preauthorization"))
             elif path == "/api/agent/decide":
@@ -439,6 +443,7 @@ def main():
         from agent_runtime import AgentRuntime
         server.queue = ActionQueue(APP_HOME / "actions.sqlite3")
         server.agent = AgentRuntime(APP_HOME / "assistant.sqlite3")
+        server.agent.recover_saved_voice()
         print(f"Open Daybook at http://localhost:{server.server_port}", flush=True)
         try:
             server.serve_forever()

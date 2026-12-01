@@ -39,7 +39,7 @@ def workflow():
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511},
         "WFWorkflowActions": [
             action("dictatetext", UUID=speech),
-            action("downloadurl", UUID=response, WFURL="https://daybook.invalid/api/agent/turn",
+            action("downloadurl", UUID=response, WFURL="https://daybook.invalid/api/agent/voice",
                    WFHTTPMethod="POST", WFHTTPBodyType="JSON", WFJSONValues=body),
             action("getvalueforkey", UUID=spoken, WFGetDictionaryValueType="Value", WFDictionaryKey="spoken",
                    WFInput=variable(response, "Contents of URL")),

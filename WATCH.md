@@ -4,7 +4,7 @@ Say **“Siri, Ask Daybook”**, wait for dictation to start, then ask your ques
 
 ## Connect the iPhone first
 
-Finish [private phone access](PHONE.md), enable the local assistant model described in [the README](README.md), and send a test request from Assistant on your iPhone. Keep the server awake and running. For example, the turn URL for a machine named `my-computer.example-tailnet.ts.net` would be `https://my-computer.example-tailnet.ts.net/api/agent/turn`. Use the actual HTTPS hostname from your setup.
+Finish [private phone access](PHONE.md), enable the local assistant model described in [the README](README.md), and send a test request from Assistant on your iPhone. Keep the server awake and running. For example, the turn URL for a machine named `my-computer.example-tailnet.ts.net` would be `https://my-computer.example-tailnet.ts.net/api/agent/voice`. Use the actual HTTPS hostname from your setup.
 
 ## Install the template from your Mac
 
@@ -15,7 +15,7 @@ Finish [private phone access](PHONE.md), enable the local assistant model descri
    open "$HOME/Downloads/Ask Daybook.shortcut"
    ```
 
-2. Inspect the four actions, add the shortcut, and name it **Ask Daybook**. Edit **Get Contents of URL** and replace `https://daybook.invalid/api/agent/turn` with your turn URL.
+2. Inspect the four actions, add the shortcut, and name it **Ask Daybook**. Edit **Get Contents of URL** and replace `https://daybook.invalid/api/agent/voice` with your turn URL.
 3. Enable iCloud sync for Shortcuts on your Mac and iPhone. On iPhone, run the shortcut, allow dictation and access to your Daybook hostname when prompted, and ask “What tools can you use?” Check that you hear a reply and see the turn in Assistant.
 4. In the shortcut’s **Details**, enable **Show on Apple Watch**. Open the watch’s Shortcuts app and tap **Ask Daybook**. You can also add it as a watch-face complication.
 
@@ -36,7 +36,11 @@ Try the shortcut on iPhone, then enable **Show on Apple Watch** in its Details. 
 
 ## Review a request
 
-If Daybook prepares an action for approval, open **Assistant** on your phone at the same private address. Check the displayed action and approve or cancel it there. The shortcut sends voice turns and speaks the reply. It has no separate approve action. When a request times out, inspect Assistant for its status before repeating it.
+If Daybook prepares an action for approval, open **Assistant** on your phone at the same private address. Check the displayed action and approve or cancel it there. The shortcut sends voice turns and speaks the reply. It has no separate approve action. Daybook saves dictation before responding. Quick answers are spoken immediately. For a longer request, the shortcut speaks an acknowledgment and you can open the same conversation on your phone for the result or an approval. Another request during an active turn gets a spoken busy response.
+
+If the network drops, check Assistant when you reconnect. A saved voice request can finish after your device disconnects. Requests that never reached the server must be dictated again. The shortcut recognizes repeated identical dictation in the same conversation within 90 seconds. To intentionally ask it twice within that window, use the phone conversation. Custom clients can pass a unique `request_id` and reuse it with the same text on every retry. An accepted ID stays bound to its original text in that conversation. After a server restart Daybook automatically picks up saved requests that had not started; for an interrupted turn open Assistant and check its status before choosing Resume.
+
+If your existing shortcut points to `/api/agent/turn`, update its URL to `/api/agent/voice` to get the fast acknowledgment and retry behavior.
 
 ## If the watch cannot reach Daybook
 
