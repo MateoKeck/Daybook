@@ -33,6 +33,14 @@ CONTENT = {"type": "string", "maxLength": FILE_LIMIT}
 MAIL = {"to": EMAIL, "subject": {**TEXT, "maxLength": 250}, "body": {**TEXT, "maxLength": 12000}}
 
 
+MAIL_WITH_ATTACHMENT = {
+    **MAIL,
+    "attachment_path": {**PATH, "description": "Exact path from a successful document creation or edit in this conversation."},
+    "attachment_sha256": {**TEXT, "minLength": 64, "maxLength": 64,
+                          "description": "Copy the full sha256 from that same file receipt. Required with attachment_path."},
+}
+
+
 def _tool(name, description, fields, required=(), approval=False):
     return {"name": name, "description": description, "requires_approval": approval,
             "parameters": {"type": "object", "properties": fields, "required": list(required),
@@ -68,10 +76,10 @@ _CORE = [
           {"uid": {**TEXT, "maxLength": 10}, "uidvalidity": {**TEXT, "maxLength": 10}}, ("uid", "uidvalidity")),
     _tool("contacts_lookup", "Resolve a name from the owner's address book. Ask which contact when ambiguous. Never guess an address.",
           {"query": {**TEXT, "maxLength": 160}}, ("query",)),
-    _tool("email_draft", "Prepare an RFC 5322 .eml draft in memory. Returns the message text without delivery.",
-          MAIL, MAIL.keys()),
-    _tool("email_send", "Submit a single email through the configured SMTP account.",
-          MAIL, MAIL.keys(), True),
+    _tool("email_draft", "Prepare a downloadable .eml draft. Optionally attach one generated document using its path and sha256 receipt.",
+          MAIL_WITH_ATTACHMENT, MAIL.keys()),
+    _tool("email_send", "Submit a single email through SMTP. To attach one generated document, include its receipt path and sha256.",
+          MAIL_WITH_ATTACHMENT, MAIL.keys(), True),
 ]
 
 
@@ -326,21 +334,42 @@ def _address(value):
     return parsed.addr_spec
 
 
-def _email(name, args):
+def _mail_message(to, subject, body, sender):
+    msg = EmailMessage(policy=policy.SMTP)
+    msg["To"] = _address(to)
+    msg["Subject"] = subject
+    if sender:
+        msg["From"] = _address(sender)
+    msg.set_content(body)
+    return msg
+
+
+def _email(name, args, history=()):
     destination = _address(args["to"])
     if any(ord(c) < 32 for c in args["subject"]):
         raise ValueError("Subject must fit on one line.")
-    msg = EmailMessage(policy=policy.SMTP)
-    msg["To"] = destination
-    msg["Subject"] = args["subject"]
     sender = os.getenv("DAYBOOK_SMTP_FROM")
-    if sender:
-        msg["From"] = _address(sender)
-    msg.set_content(args["body"])
+    msg = _mail_message(destination, args["subject"], args["body"], sender)
+    attachment = None
+    if "attachment_path" in args or "attachment_sha256" in args:
+        from artifact_api import resolve_attachment
+        try:
+            attachment, content = resolve_attachment(history, args.get("attachment_path"), args.get("attachment_sha256"))
+        except (OSError, ValueError):
+            return {"status": "failed", "error": "Attachment could not be verified against a generated file in this conversation. Prepare the file again. No email was submitted."}
+        if name == "email_send":
+            msg.add_attachment(content, maintype=attachment["maintype"], subtype=attachment["subtype"],
+                               filename=attachment["filename"])
     if name == "email_draft":
-        msg["X-Unsent"] = "1"
-        return {"filename": "message.eml", "mimeType": "message/rfc822", "eml": msg.as_string(),
-                "status": "draft"}
+        draft = {"filename": "message.eml", "mimeType": "message/rfc822", "status": "draft"}
+        if attachment:
+            # Keep binary content out of conversation history and the model context.
+            draft.update(attachment=attachment, mail={"to": destination, "subject": args["subject"],
+                                                     "body": args["body"], "sender": sender})
+        else:
+            msg["X-Unsent"] = "1"
+            draft["eml"] = msg.as_string()
+        return draft
     host = os.getenv("DAYBOOK_SMTP_HOST")
     if not sender or not host:
         raise ValueError("Configure SMTP before sending, or use email_draft.")
@@ -362,10 +391,17 @@ def _email(name, args):
         refused = smtp.send_message(msg, from_addr=sender, to_addrs=[destination])
         if refused:
             raise ValueError("The mail server rejected the recipient.")
-    return {"status": "accepted_by_smtp", "to": destination, "subject": args["subject"]}
+    receipt = {"status": "accepted_by_smtp", "to": destination, "subject": args["subject"]}
+    if attachment:
+        receipt["attachment"] = attachment
+    return receipt
 
 
 def execute(name, args):
+    return execute_in_session(name, args, ())
+
+
+def execute_in_session(name, args, history):
     """Dispatch only registered tools. Call after the caller's approval gate."""
     if not isinstance(name, str):
         raise ValueError("Invalid tool name.")
@@ -387,5 +423,5 @@ def execute(name, args):
     if name == "contacts_lookup":
         return email_tools.contacts(args["query"])
     if name.startswith("email_"):
-        return _email(name, args)
+        return _email(name, args, history)
     return _files(name, args)

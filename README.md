@@ -1,6 +1,6 @@
 # Daybook
 
-A personal executive assistant you can run on your own computer and use from your phone. One conversation can combine tools and carry results from one step to the next. For example, ask it to find a brief in your shared folder, turn it into a one-page Word document, and draft an email to a contact. You can review the proposed file and recipient on your phone before anything changes or goes out.
+A personal executive assistant you can run on your own computer and use from your phone. One conversation can combine tools and carry results from one step to the next. For example, ask it to find a brief in your shared folder, turn it into a one-page Word document, and attach the verified document to an email draft for a contact. You can review the proposed file and recipient on your phone before anything changes or goes out.
 
 ## Start
 

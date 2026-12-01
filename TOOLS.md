@@ -36,3 +36,11 @@ The assistant searches the subject, sender, and date of the newest 50 messages i
 Set `DAYBOOK_CONTACTS_FILE` to the absolute path of an owner-maintained, UTF-8 CSV or JSON file (up to one MiB). Keep the address book outside the assistant's writable files directory. CSV uses the headers `name,email`. JSON uses a list such as `[{"name":"Alex Lee","email":"alex@example.org"}]`. The lookup searches names and addresses and returns only matching entries. If several addresses match, choose a recipient before sending. If none match, provide the address yourself.
 
 Tools remain visible when their configuration is missing. Their availability reflects local setup; the first request tests the live provider.
+
+### Attach a document created in the conversation
+
+Ask “Create a one-page brief from these notes and attach it to a draft for Alex.” Daybook can attach one generated text, Word, or Excel file to an unsent email draft or an approved SMTP message. Resolve the intended contact or give an exact address. For example, you can test a draft with `alex@example.invalid`.
+
+The assistant carries the document’s relative path and SHA-256 digest from the file receipt into the email action. For a send, review the recipient, subject, body, filename and digest. The server checks the actual bytes immediately before submission. If the file changed or the conversation has no matching file receipt, prepare a fresh copy before sending.
+
+Drafting works without a mail account. Download **message.eml** from the conversation and open it in your mail client to inspect the attachment. Its source file must still be present and unchanged when you download the draft. The Apple Mail automation currently sends plain text; use the downloadable draft or the SMTP connection for attachments.

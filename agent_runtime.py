@@ -237,7 +237,11 @@ class AgentRuntime:
         s["executing"] = call
         self._save(s)
         try:
-            result = self.registry.execute(call["name"], call["arguments"])
+            execute_in_session = getattr(self.registry, "execute_in_session", None)
+            if execute_in_session:
+                result = execute_in_session(call["name"], call["arguments"], s["history"])
+            else:
+                result = self.registry.execute(call["name"], call["arguments"])
             if isinstance(result, dict) and result.get("status") == "uncertain":
                 self._uncertain(s)
                 return

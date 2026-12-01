@@ -22,6 +22,9 @@ def _receipt(message):
     if not isinstance(data, dict) or "error" in data or data.get("truncated"):
         return None
     if name == "email_draft":
+        if (message.get("outcome") == "draft" and data.get("status") == "draft"
+                and isinstance(data.get("attachment"), dict) and isinstance(data.get("mail"), dict)):
+            return "message.eml", data
         # Older runtimes marked the successful "draft" status as an unsuccessful send.
         # The RFC message is a stored draft from the local generator, never an SMTP receipt.
         if (data.get("status") == "draft" and data.get("mimeType") == "message/rfc822"
@@ -90,10 +93,46 @@ def download(runtime, sid, item):
         raise ValueError("Artifact unavailable.")
     filename, data = receipt
     if message["tool_name"] == "email_draft":
+        if "attachment" in data:
+            from assistant_tools import _mail_message
+            meta = data["attachment"]
+            verified, content = resolve_attachment(history[:index], meta["path"], meta["sha256"])
+            msg = _mail_message(**data["mail"])
+            msg["X-Unsent"] = "1"
+            msg.add_attachment(content, maintype=verified["maintype"], subtype=verified["subtype"],
+                               filename=verified["filename"])
+            return filename, msg.as_bytes()
         return filename, data["eml"].encode("utf-8")
+    return filename, _verified_bytes(message["tool_name"], filename, data)
+
+
+def resolve_attachment(history, path, digest):
+    """Resolve only earlier outputs of trusted file-writing tools in this session."""
+    if not isinstance(path, str) or not isinstance(digest, str):
+        raise ValueError("Supply the path and digest from the same file receipt.")
+    for message in reversed(history):
+        tool = message.get("tool_name")
+        if tool not in FILE_TOOLS:
+            continue
+        receipt = _receipt(message)
+        if not receipt:
+            continue
+        filename, data = receipt
+        if path != data["path"] or digest != data["sha256"]:
+            continue
+        content = _verified_bytes(tool, filename, data)
+        media = {"docx_create": ("application", "vnd.openxmlformats-officedocument.wordprocessingml.document"),
+                 "xlsx_create": ("application", "vnd.openxmlformats-officedocument.spreadsheetml.sheet")}
+        maintype, subtype = media.get(tool, ("text", "plain"))
+        return {"path": path, "filename": filename, "sha256": digest, "bytes": len(content),
+                "maintype": maintype, "subtype": subtype}, content
+    raise ValueError("This conversation has no matching generated file.")
+
+
+def _verified_bytes(tool_name, filename, data):
     parts = _parts(data["path"])
     with _folder(parts[:-1]) as folder:
-        if message["tool_name"] in {"docx_create", "xlsx_create"}:
+        if tool_name in {"docx_create", "xlsx_create"}:
             from office_tools import _input
             content = _input(folder, filename)
         else:
@@ -101,4 +140,4 @@ def download(runtime, sid, item):
             content = text.encode("utf-8")
     if len(content) != data["bytes"] or not hmac.compare_digest(hashlib.sha256(content).hexdigest(), data["sha256"]):
         raise ValueError("The file changed since this conversation. Review the newer version.")
-    return filename, content
+    return content
