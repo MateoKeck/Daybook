@@ -14,16 +14,18 @@ python3 server.py
 
 Open **http://localhost:8765**. The initial Today screen contains sample data. Choose **Remove samples**, then **Add new** to start your own day. The daily view combines your calendar, tasks, reminders and forecast. Weather defaults to San Francisco and can use the browser's location.
 
-**For open-ended conversation**, install [Ollama](https://ollama.com/) on the same computer, run a model that supports tools, and restart Daybook with the model name. For example, with Ollama running:
+**For open-ended conversation on your Mac**, open [Ollama](https://ollama.com/) and install a tool-capable local model. These commands use Qwen3 4B Instruct.
 
 ```sh
-ollama pull llama3.2
-export DAYBOOK_OLLAMA_MODEL=llama3.2
-python3 check_model.py
-python3 server.py
+ollama pull qwen3:4b-instruct
+python3 server.py --setup
 ```
 
-The optional model check runs a rehearsal before you connect any accounts. Daybook asks the installed model to find a synthetic brief, read its unique code, and prepare an email containing that code. A pass requires the correct recipient, subject and code at the approval screen. The rehearsal uses a temporary conversation and an in-memory set of three tools. It cannot access your files or send email. Each run generates a new filename and code.
+Setup uses the installed model when there is only one, or lets you choose by number. It checks whether Ollama reports tool support and shows which optional connections Daybook recognizes before starting the server. Run it in the terminal where you set any calendar, phone or mail options. If Daybook is already running there, stop it with Control-C first.
+
+To check one model and the connection settings without starting Daybook, run `python3 server.py --check-setup --model qwen3:4b-instruct`. To start with that selection directly, use `python3 server.py --setup --model qwen3:4b-instruct`. The model choice applies to this launch. Missing optional connections do not block startup. Setup contacts Ollama on this computer. Sign-in, provider delivery, and access from your phone still need checking on the devices you use.
+
+For a behavioral test, run `DAYBOOK_OLLAMA_MODEL=qwen3:4b-instruct python3 check_model.py` with your installed model name. The optional model check runs a rehearsal before you connect any accounts. Daybook asks the installed model to find a synthetic brief, read its unique code, and prepare an email containing that code. A pass requires the correct recipient, subject and code at the approval screen. The rehearsal uses a temporary conversation and an in-memory set of three tools. It cannot access your files or send email. Each run generates a new filename and code.
 
 If the check passes but a normal conversation times out, the larger set of tools can take longer for a CPU-only model to process. Daybook waits 90 seconds for each local model response by default. To allow six minutes per response, run `export DAYBOOK_OLLAMA_TIMEOUT_SECONDS=360` in the same terminal before starting the server or running the check. The Siri shortcut can acknowledge a saved request while the model continues working.
 
