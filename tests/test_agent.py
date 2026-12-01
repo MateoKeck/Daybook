@@ -90,6 +90,26 @@ class AgentTests(unittest.TestCase):
         self.assertTrue(prompts[2].endswith("08:15"))
         self.assertTrue(prompts[3].endswith("09:00"))
 
+    def test_missing_calendar_inputs_reach_model_before_exact_approval(self):
+        import day_tools
+
+        partial = {"title": "Focus time", "time": "10:00", "endTime": "10:30"}
+        exact = {**partial, "date": "2026-12-04", "expected_version": 3}
+        model = Model(calls(("local_event_create", partial)), calls(("today_brief", {})),
+                      calls(("local_event_create", exact)))
+        with patch.object(self.registry, "definitions", return_value=day_tools.definitions()), \
+             patch.object(self.registry, "execute", return_value={"workspaceVersion": 3}) as dispatch:
+            view = self.runtime(model).turn("main", "Add Focus time on December 4, 2026 from 10 to 10:30 AM.")
+        error = json.loads(model.inputs[1][-1]["content"])["tool_data"]["error"]
+        self.assertIn("date", error)
+        self.assertIn("expected_version", error)
+        self.assertIn("today_brief", error)
+        self.assertIn("workspaceVersion", error)
+        self.assertNotIn(partial["title"], error)
+        dispatch.assert_called_once_with("today_brief", {})
+        self.assertEqual(view["status"], "approval_required")
+        self.assertEqual(view["pending"]["arguments"], exact)
+
     def test_declined_action_continues_without_dispatch(self):
         model = Model(calls(("send", {"q": "Alex"})), answer("I left it unsent."))
         rt = self.runtime(model)
