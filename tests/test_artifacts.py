@@ -59,6 +59,23 @@ class ArtifactsTest(unittest.TestCase):
                 visible = messages([receipt, {"role": "assistant", "content": "Check your dining options."}])
                 self.assertEqual(visible[0]["restaurant_searches"], [query])
 
+    def test_large_availability_receipt_keeps_complete_offers_and_its_search_card(self):
+        from agent_runtime import MAX_RESULT
+        query = {"query": "Noodles", "city": "Test City", "date": "2030-12-12",
+                 "time": "18:30", "party_size": 2}
+        offers = [{"offer_id": str(i), "terms": "Fixture cancellation terms. " * 18} for i in range(100)]
+        state = {"history": []}
+        self.runtime._tool_result(state, "search_restaurants",
+                                  {"status": "available", "query": query, "offers": offers}, "read")
+        content = state["history"][0]["content"]
+        self.assertLessEqual(len(content), MAX_RESULT)
+        stored = json.loads(content)
+        self.assertTrue(stored["truncated"])
+        self.assertEqual(stored["total_offers"], 100)
+        self.assertTrue(0 < len(stored["offers"]) < 100)
+        self.assertEqual(stored["offers"], offers[:len(stored["offers"])])
+        self.assertEqual(messages(state["history"])[0]["restaurant_searches"], [query])
+
     def test_download_from_confirmed_create_only(self):
         args = {"path": "Notes.md", "content": "Coffee ☕\r\n"}
         response = self.runtime.manual("main", "file_create", args)

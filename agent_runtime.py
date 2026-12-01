@@ -181,6 +181,18 @@ class AgentRuntime:
     @staticmethod
     def _tool_result(s, name, result, outcome=None):
         text = pack(result)
+        if (len(text) > MAX_RESULT and name == "search_restaurants" and isinstance(result, dict)
+                and isinstance(result.get("offers"), list)):
+            offers = result["offers"]
+            compact = {**result, "offers": [], "truncated": True, "total_offers": len(offers)}
+            remaining = MAX_RESULT - len(pack(compact))
+            for offer in offers:
+                size = len(pack(offer)) + bool(compact["offers"])  # JSON comma between offers
+                if size > remaining:
+                    break
+                compact["offers"].append(offer)
+                remaining -= size
+            text = pack(compact)
         if len(text) > MAX_RESULT:
             text = pack({"truncated": True, "excerpt": text[:MAX_RESULT]})
         message = {"role": "tool", "tool_name": name, "content": text}
