@@ -20,7 +20,7 @@ Your computer runs the calendar connections, action queue, and shared workspace.
 
    Conversational setup prints the phone address and the URL to use in Ask Daybook. For a workspace without a local model, you can still start it with `python3 server.py`.
 
-4. On your phone, open the exact HTTPS address in the Serve output. On iPhone, use Safari’s Share menu and **Add to Home Screen**. On Android, use the browser’s install or home-screen option.
+4. On your phone, open the exact HTTPS address in the Serve output. On iPhone, use Safari’s Share menu and **Add to Home Screen**, enable **Open as Web App** if prompted, and tap **Add**. Launch Daybook from the new icon to open Assistant. On Android, use the browser’s install or home-screen option.
 
 The same instance also works at `http://localhost:8765` on your computer. Credentials remain on the computer. Daybook accepts remote requests from the configured Tailscale login. Anyone with access to your unlocked devices or local OS account can use your workspace, so use the computer and phone as personal devices.
 

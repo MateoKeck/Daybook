@@ -31,7 +31,7 @@ window.DaybookExtra = (() => {
   const inp = (name, value='', type='text', extra='') => '<input name="'+name+'" type="'+type+'" value="'+html(value)+'" '+extra+'>';
   const opt = (value,label,selected) => '<option value="'+html(value)+'" '+(selected?'selected':'')+'>'+html(label)+'</option>';
   const icon = (symbol) => '<span class="dbx-glyph" aria-hidden="true">'+symbol+'</span>';
-  function reply(text) {history().push({role:'assistant',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();}
+  function reply(text,extra={}) {history().push({...extra,role:'assistant',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();}
   const agentEnabled = () => !!db().status?.assistant?.enabled;
   const hasTools = () => !!db().status?.backend || agentEnabled();
   const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
@@ -113,11 +113,28 @@ window.DaybookExtra = (() => {
       return '<p>'+html(details)+'</p><a class="dbx-btn" href="'+html(url)+'" target="_blank" rel="noopener noreferrer">Check tables on OpenTable</a>';
     }).join('');
   }
+  const assistantApps = new Map([
+    ['Claude', 'https://claude.ai/new'], ['ChatGPT', 'https://chatgpt.com/'], ['Muse', 'https://applink.muse.ai/']
+  ]);
+  function assistantHandoffs(message) {
+    return (message.assistant_handoffs || []).filter(h => h && assistantApps.has(h.assistant) && typeof h.prompt === 'string').map(h =>
+      '<section class="dbx-permit"><h3>Request for '+html(h.assistant)+'</h3><pre class="dbx-handoff-text">'+html(h.prompt)+'</pre>'+
+      '<div class="dbx-controls">'+btn('Copy request','copy-assistant-request')+
+      '<a class="dbx-btn" target="_blank" rel="noopener noreferrer" href="'+assistantApps.get(h.assistant)+'">Open '+html(h.assistant)+'</a></div></section>'
+    ).join('');
+  }
+  function addressedRequest(text) {
+    const match=text.match(/^(ask|prepare for)\s+(Claude|ChatGPT|Muse)\b(?:\s*[:,]\s*|\s+(?:to\s+)?)([\s\S]+)$/i);
+    if (!match || !match[3].trim()) return null;
+    const assistant=Array.from(assistantApps.keys()).find(label=>label.toLowerCase()===match[2].toLowerCase());
+    return {assistant, prompt:match[3].trim()};
+  }
   function toolLabel(name){return String(name||'action').replace(/[_-]+/g,' ');}
   function approvalBox(){
     const action=session?.pending;
     if(!action)return '';
-    return '<section class="dbx-permit" aria-label="Action approval"><small>Approval needed</small><h3>'+html(toolLabel(action.name))+'</h3><pre>'+html(JSON.stringify(action.arguments,null,2))+'</pre><div class="dbx-controls">'+btn('Confirm','agent-confirm','primary','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+btn('Decline','agent-decline','','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+'</div></section>';
+    const billing=['ask_claude','ask_openai'].includes(action.name)?'<p>This sends the prompt below to the selected model and may incur API charges.</p>':'';
+    return '<section class="dbx-permit" aria-label="Action approval"><small>Approval needed</small><h3>'+html(toolLabel(action.name))+'</h3>'+billing+'<pre>'+html(JSON.stringify(action.arguments,null,2))+'</pre><div class="dbx-controls">'+btn('Confirm','agent-confirm','primary','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+btn('Decline','agent-decline','','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+'</div></section>';
   }
   function assistant() {
     const model=agentEnabled(), tools=hasTools();
@@ -128,7 +145,7 @@ window.DaybookExtra = (() => {
     const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
     const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
-      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox():'')+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
@@ -249,10 +266,12 @@ window.DaybookExtra = (() => {
     if(sending || !text.trim())return;
     stopDictation();
     text=text.trim();pendingText='';
-    if(agentEnabled()){await sendAgent(text);return;}
+    const addressed=addressedRequest(text);
+    if(agentEnabled() || (hasTools() && addressed)){await sendAgent(text);return;}
     composerText='';sending=true;
     history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
     try {
+      if(addressed){reply('Your request is ready. Copy it and send it in '+addressed.assistant+'.',{assistant_handoffs:[addressed]});return;}
       if (/^(?:what(?:’s|'s| is)(?: on)? my (?:schedule|day|agenda)(?: today)?|summari[sz]e my day|show (?:me )?my (?:day|schedule))\s*[?.!]?$/i.test(text)){
         const tasks=list('tasks').filter(t=>!t.done&&t.date<=day()).map(t=>t.title);
         const events=list('events').filter(e=>e.date===day()).map(e=>[e.time,e.title].filter(Boolean).join(' '));
@@ -443,6 +462,11 @@ window.DaybookExtra = (() => {
       if(action==='example'){const t=pane.querySelector('textarea');t.value=b.dataset.value;composerText=t.value;t.focus();}
       if(action==='confirm'||action==='cancel'){b.disabled=true;changeStatus(b.dataset.id,b.dataset.remote==='1',action==='confirm');}
       if(action==='dictate')dictate();
+      if(action==='copy-assistant-request'){
+        const request=b.closest('section').querySelector('.dbx-handoff-text').textContent;
+        if(navigator.clipboard?.writeText) navigator.clipboard.writeText(request).then(()=>notify('Request copied.'),()=>notify('Select the request text to copy it.'));
+        else notify('Select the request text to copy it.');
+      }
       if(action==='open-chat')nav('assistant');
       if(action==='handoff')handoff(b.dataset.kind,composerText);
       if(action==='agent-refresh')readSession(true);

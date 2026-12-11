@@ -1,0 +1,116 @@
+"""Explicit text delegation from Daybook to another assistant."""
+import json
+import os
+import re
+from urllib.error import HTTPError
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+
+from assistant_tools import _tool, _validate
+
+DESTINATIONS = ("Claude", "ChatGPT", "Muse")
+PROMPT = {"type": "string", "minLength": 1, "maxLength": 8000,
+          "description": "The complete text the user wants to share with this assistant."}
+# Operator settings are opt-in; never use unrelated SDK credentials automatically.
+APIS = {
+    "ask_claude": ("Claude", "ANTHROPIC", "https://api.anthropic.com/v1/messages"),
+    "ask_openai": ("ChatGPT", "OPENAI", "https://api.openai.com/v1/responses"),
+}
+MAX_RESPONSE = 256 * 1024
+OUTPUT_TOKENS = 1024
+
+
+def definitions():
+    tools = [_tool("prepare_assistant_handoff", "Prepare a local request for the user's personal app. "
+                   "The user copies and submits it on their phone. Use for Muse and for personal chats or projects.",
+                   {"assistant": {"type": "string", "enum": list(DESTINATIONS)}, "prompt": PROMPT},
+                   ("assistant", "prompt"))]
+    for name, (label, vendor, _) in APIS.items():
+        model = os.getenv(f"DAYBOOK_{vendor}_MODEL", "").strip()
+        key = os.getenv(f"DAYBOOK_{vendor}_API_KEY", "").strip()
+        if model and key:
+            tools.append(_tool(name, f"Get a text reply from {label} via the {vendor.title()} API. "
+                               "Sending the reviewed prompt may incur API charges. Personal chats and projects "
+                               "are accessible through an app handoff.", {"model": {"type": "string", "enum": [model]},
+                               "prompt": PROMPT}, ("model", "prompt"), True))
+    return tools
+
+
+def directed_call(text, catalog):
+    """Only direct an explicitly addressed user message; ordinary turns still use the local model."""
+    match = re.fullmatch(r"(ask|prepare for)\s+(Claude|ChatGPT|Muse)\b(?:\s*[:,]\s*|\s+(?:to\s+)?)(.+)",
+                         text.strip(), re.I | re.S)
+    if not match or "prepare_assistant_handoff" not in catalog:
+        return None
+    verb, recipient, prompt = match.groups()
+    label = next(dest for dest in DESTINATIONS if dest.casefold() == recipient.casefold())
+    prompt = prompt.strip()
+    if not prompt:
+        return None
+    if verb.casefold() == "ask":
+        for name, (provider, _, _) in APIS.items():
+            if provider == label and name in catalog and catalog[name].get("available", True):
+                model = catalog[name]["parameters"]["properties"]["model"]["enum"][0]
+                return {"name": name, "arguments": {"model": model, "prompt": prompt}}
+    return {"name": "prepare_assistant_handoff", "arguments": {"assistant": label, "prompt": prompt}}
+
+
+class _NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def execute(name, args):
+    definition = next((d for d in definitions() if d["name"] == name), None)
+    if not definition:
+        return {"error": "This assistant API is no longer configured."}
+    _validate(definition["parameters"], args)
+    if name == "prepare_assistant_handoff":
+        return {"status": "handoff", **args}
+    label, vendor, url = APIS[name]
+    model, prompt = args["model"], args["prompt"]
+    key = os.environ[f"DAYBOOK_{vendor}_API_KEY"].strip()
+    headers = {"Content-Type": "application/json"}
+    if name == "ask_claude":
+        headers.update({"x-api-key": key, "anthropic-version": "2023-06-01"})
+        body = {"model": model, "max_tokens": OUTPUT_TOKENS, "messages": [{"role": "user", "content": prompt}]}
+    else:
+        headers["Authorization"] = "Bearer " + key
+        body = {"model": model, "input": prompt, "max_output_tokens": OUTPUT_TOKENS, "store": False}
+    req = Request(url, data=json.dumps(body).encode(), headers=headers, method="POST")
+    try:
+        with build_opener(ProxyHandler({}), _NoRedirect()).open(req, timeout=90) as response:
+            raw = response.read(MAX_RESPONSE + 1)
+    except HTTPError as exc:
+        if exc.code in (400, 401, 403, 404, 422, 429):
+            return {"error": f"{vendor.title()} rejected this request (HTTP {exc.code}). Check the model, API access or quota."}
+        return {"status": "uncertain"}
+    if len(raw) > MAX_RESPONSE:
+        return {"status": "uncertain"}
+    data = json.loads(raw)
+    if name == "ask_claude":
+        blocks = [b for b in data["content"] if b.get("type") == "text"]
+        incomplete = data.get("stop_reason") == "max_tokens"
+    else:
+        if data.get("status") not in {"completed", "incomplete"}:
+            return {"status": "uncertain"}
+        blocks = [b for item in data["output"] if item.get("type") == "message" and item.get("role") == "assistant"
+                  for b in item.get("content", []) if b.get("type") == "output_text"]
+        incomplete = data["status"] == "incomplete"
+    answer = "\n".join(b["text"] for b in blocks if isinstance(b.get("text"), str)).strip()
+    if not answer:
+        return {"error": f"{vendor.title()} returned no text answer. The API request may have been billed."}
+    return {"status": "answered", "provider": vendor.title(), "model": model, "answer": answer[:10000],
+            "partial": incomplete or len(answer) > 10000}
+
+
+def direct_reply(message):
+    """Render a verbatim reply or a truthful local handoff receipt for an explicitly directed turn."""
+    result = json.loads(message["content"])
+    if result.get("status") == "handoff":
+        return f"Your request for {result['assistant']} is ready. Open Assistant on your phone to copy it and send it in the app."
+    if result.get("status") == "answered":
+        ending = "\n\nPartial answer." if result["partial"] else ""
+        return f"{result['provider']} ({result['model']}):\n{result['answer']}{ending}"
+    if result.get("status") == "declined":
+        return "Kept your request in Daybook."
+    return result.get("error", "Open Assistant to check the request.")

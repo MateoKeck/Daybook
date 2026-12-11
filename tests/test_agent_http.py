@@ -60,6 +60,17 @@ class AgentHTTPTests(unittest.TestCase):
         res = con.getresponse()
         return res.status, json.loads(res.read())
 
+    def test_siri_to_phone_assistant_handoff_without_model(self):
+        body = {"session_id": "main", "request_id": "synthetic-muse", "text": "Ask Muse to compare two menus"}
+        code, first = self.api("/api/agent/voice", body)
+        self.assertEqual((code, first["accepted"]), (200, True))
+        self.assertTrue(self.api("/api/agent/voice", body)[1]["duplicate"])
+        status, view = self.api("/api/agent?session_id=main")
+        self.assertEqual((status, view["status"], len(view["messages"])), (200, "ready", 2))
+        self.assertEqual(view["messages"][-1]["assistant_handoffs"],
+                         [{"assistant": "Muse", "prompt": "compare two menus"}])
+        self.assertEqual(self.steps, 0)
+
     def test_speech_request_resumes_after_phone_review(self):
         code, start = self.api("/api/agent/turn", {"text": "Update the brief and draft an email to Alex."})
         self.assertEqual(code, 200)
