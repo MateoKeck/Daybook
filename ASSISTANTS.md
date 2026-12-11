@@ -1,6 +1,6 @@
 # Use another assistant from Daybook
 
-Open **Assistant** and type or dictate **“Ask Muse to suggest three dinner ideas for Friday.”** Daybook prepares the exact prompt. Tap **Copy request**, open Muse, paste it and submit it yourself. The same flow works with Claude and ChatGPT, including the static web app. This lets you pick a personal chat or project in the destination. Opening the link alone shares no prompt. Muse here means Muse from Meta.
+Open **Assistant** and type or dictate **“Ask Muse to suggest three dinner ideas for Friday.”** Daybook prepares the exact prompt. Tap **Copy request**, open Muse, paste it and submit it yourself. Say **“Prepare for Claude: …”** or **“Prepare for ChatGPT: …”** to get the same copy-and-open card, even with an API connected. All three personal-app handoffs also work in the static web app. This lets you pick a personal chat or project in the destination. Opening the link alone shares no prompt. Muse here means Muse from Meta.
 
 With the [private phone connection](PHONE.md) and [Ask Daybook shortcut](WATCH.md), Siri can prepare the request on your Mac and the card will appear in the same conversation on your iPhone. The installed Home Screen app opens Assistant. Explicitly addressed requests work without Ollama. Open-ended multi-step planning uses the local model.
 

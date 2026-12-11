@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+from time import monotonic, sleep
 import tempfile
 import threading
 import unittest
@@ -65,7 +66,11 @@ class AgentHTTPTests(unittest.TestCase):
         code, first = self.api("/api/agent/voice", body)
         self.assertEqual((code, first["accepted"]), (200, True))
         self.assertTrue(self.api("/api/agent/voice", body)[1]["duplicate"])
+        deadline = monotonic() + 5
         status, view = self.api("/api/agent?session_id=main")
+        while status == 200 and view["status"] == "busy" and monotonic() < deadline:
+            sleep(0.02)
+            status, view = self.api("/api/agent?session_id=main")
         self.assertEqual((status, view["status"], len(view["messages"])), (200, "ready", 2))
         self.assertEqual(view["messages"][-1]["assistant_handoffs"],
                          [{"assistant": "Muse", "prompt": "compare two menus"}])

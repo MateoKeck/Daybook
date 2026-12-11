@@ -309,6 +309,10 @@ class AgentRuntime:
                     break
         messages = [{"role": "system", "content": SYSTEM + "\nLocal time at the start of this run: " + started_at}]
         for item in history[start:]:
+            if item.get("provider_display"):
+                # The external text is already present in the untrusted tool result.
+                messages.append({"role": "assistant", "content": "I displayed the provider response."})
+                continue
             message = {k: v for k, v in item.items() if k not in {"outcome", "voice_id", "received_at"}}
             if message["role"] == "tool":
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
@@ -384,7 +388,10 @@ class AgentRuntime:
             if s["manual"]:
                 last = s["history"][-1]
                 result = direct_reply(last) if last.get("tool_name") in {*APIS, "prepare_assistant_handoff"} else last["content"]
-                s["history"].append({"role": "assistant", "content": result})
+                display = {"role": "assistant", "content": result}
+                if last.get("tool_name") in APIS and last.get("outcome") == "completed":
+                    display["provider_display"] = True
+                s["history"].append(display)
                 s.update(status="ready", detail="", preauth=None, manual=False)
                 self._save(s)
                 return

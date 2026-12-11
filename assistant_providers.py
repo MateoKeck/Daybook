@@ -15,6 +15,7 @@ APIS = {
     "ask_claude": ("Claude", "ANTHROPIC", "https://api.anthropic.com/v1/messages"),
     "ask_openai": ("ChatGPT", "OPENAI", "https://api.openai.com/v1/responses"),
 }
+VENDOR_NAMES = {"ANTHROPIC": "Anthropic", "OPENAI": "OpenAI"}
 MAX_RESPONSE = 256 * 1024
 OUTPUT_TOKENS = 1024
 
@@ -28,7 +29,7 @@ def definitions():
         model = os.getenv(f"DAYBOOK_{vendor}_MODEL", "").strip()
         key = os.getenv(f"DAYBOOK_{vendor}_API_KEY", "").strip()
         if model and key:
-            tools.append(_tool(name, f"Get a text reply from {label} via the {vendor.title()} API. "
+            tools.append(_tool(name, f"Get a text reply from {label} via the {VENDOR_NAMES[vendor]} API. "
                                "Sending the reviewed prompt may incur API charges. Personal chats and projects "
                                "are accessible through an app handoff.", {"model": {"type": "string", "enum": [model]},
                                "prompt": PROMPT}, ("model", "prompt"), True))
@@ -66,7 +67,7 @@ def execute(name, args):
     _validate(definition["parameters"], args)
     if name == "prepare_assistant_handoff":
         return {"status": "handoff", **args}
-    label, vendor, url = APIS[name]
+    _, vendor, url = APIS[name]
     model, prompt = args["model"], args["prompt"]
     key = os.environ[f"DAYBOOK_{vendor}_API_KEY"].strip()
     headers = {"Content-Type": "application/json"}
@@ -82,7 +83,7 @@ def execute(name, args):
             raw = response.read(MAX_RESPONSE + 1)
     except HTTPError as exc:
         if exc.code in (400, 401, 403, 404, 422, 429):
-            return {"error": f"{vendor.title()} rejected this request (HTTP {exc.code}). Check the model, API access or quota."}
+            return {"error": f"{VENDOR_NAMES[vendor]} rejected this request (HTTP {exc.code}). Check the model, API access or quota."}
         return {"status": "uncertain"}
     if len(raw) > MAX_RESPONSE:
         return {"status": "uncertain"}
@@ -98,8 +99,8 @@ def execute(name, args):
         incomplete = data["status"] == "incomplete"
     answer = "\n".join(b["text"] for b in blocks if isinstance(b.get("text"), str)).strip()
     if not answer:
-        return {"error": f"{vendor.title()} returned no text answer. The API request may have been billed."}
-    return {"status": "answered", "provider": vendor.title(), "model": model, "answer": answer[:10000],
+        return {"error": f"{VENDOR_NAMES[vendor]} returned no text answer. The API request may have been billed."}
+    return {"status": "answered", "provider": VENDOR_NAMES[vendor], "model": model, "answer": answer[:10000],
             "partial": incomplete or len(answer) > 10000}
 
 
