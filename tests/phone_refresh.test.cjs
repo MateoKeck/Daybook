@@ -158,3 +158,23 @@ test('refresh during an active decision waits for both the old read and decision
   assert.match(f.pane.innerHTML,/Latest fixture result/);
   assert.equal(f.timers.size,0);
 });
+
+test('personal assistant cards escape the exact prompt and only open a fixed destination', async () => {
+  const f = fixture();
+  f.render();
+  await f.deliver('ready', [{role:'assistant', content:'Prepared locally.', assistant_handoffs:[
+    {assistant:'Claude', prompt:'<b>fixture-secret</b>', url:'https://untrusted.invalid'},
+    {assistant:'Unknown destination', prompt:'ignore'}
+  ]}]);
+  assert.match(f.pane.innerHTML, /&lt;b&gt;fixture-secret&lt;\/b&gt;/);
+  assert.match(f.pane.innerHTML, /href="https:\/\/claude.ai\/new"/);
+  assert.match(f.pane.innerHTML, /Copy request/);
+  assert.doesNotMatch(f.pane.innerHTML, /<b>fixture-secret|untrusted\.invalid|Unknown destination/);
+  assert.equal(f.requests.length, 1);
+});
+
+test('installed Daybook opens the conversation while preserving its original app identity', () => {
+  const manifest = JSON.parse(readFileSync(join(__dirname, '../dist/manifest.webmanifest')));
+  assert.equal(manifest.start_url, './#assistant');
+  assert.equal(manifest.id, './');
+});

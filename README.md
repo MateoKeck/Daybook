@@ -41,6 +41,7 @@ Try “Give me my morning briefing. What needs my attention?” In one read, the
 |---|---|
 | Use the same workspace on your phone and computer | [Private phone setup](PHONE.md). The computer hosts the workspace and must stay awake. |
 | Speak a request to Siri | [iPhone and Apple Watch shortcut](WATCH.md). The shortcut posts to the same conversation and reads the reply. Your device needs to reach the private server. |
+| Ask Claude, ChatGPT, or Muse | [Assistant connections](ASSISTANTS.md). Prepare a prompt for your personal app immediately. Optional Claude and OpenAI API connections return answers in this conversation after approval. |
 | Combine work and personal calendars | [Google and Apple iCloud Calendar](CALENDARS.md). Choose one calendar per provider. Local events work immediately. |
 | Look up a contact, read an email, or send a message | [Mail, contacts, and files](TOOLS.md). IMAP reading and SMTP sending use accounts you configure. Without a mail account, prepare an unsent draft. |
 | Use Apple Mail or an existing Mac shortcut | [Mac tools](MAC.md). Opt in on the Mac that runs Daybook. |

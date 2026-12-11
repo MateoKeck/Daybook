@@ -67,6 +67,7 @@ def messages(history):
     visible = []
     pending = []
     searches = []
+    handoffs = []
 
     def attach(item):
         if pending:
@@ -75,16 +76,29 @@ def messages(history):
         if searches:
             item["restaurant_searches"] = searches.copy()
             searches.clear()
+        if handoffs:
+            item["assistant_handoffs"] = handoffs.copy()
+            handoffs.clear()
         return item
 
     def remaining():
-        if pending or searches:
-            summary = "Your files are ready." if pending else "Your restaurant search is ready."
+        if pending or searches or handoffs:
+            summary = "Your files are ready." if pending else (
+                "Your restaurant search is ready." if searches else "Your assistant request is ready.")
             visible.append(attach({"role": "assistant", "content": summary}))
 
     for index, message in enumerate(history):
         role = message["role"]
         if role == "tool":
+            if message.get("tool_name") == "prepare_assistant_handoff" and message.get("outcome") == "handoff":
+                from assistant_providers import DESTINATIONS
+                try:
+                    data = json.loads(message["content"])
+                except (KeyError, TypeError, ValueError):
+                    data = None
+                if (isinstance(data, dict) and data.get("status") == "handoff" and data.get("assistant") in DESTINATIONS
+                        and isinstance(data.get("prompt"), str) and 0 < len(data["prompt"]) <= 8000):
+                    handoffs.append({"assistant": data["assistant"], "prompt": data["prompt"]})
             search = restaurant_search_details(message)
             if search and search not in searches:
                 searches.append(search)

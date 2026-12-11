@@ -95,7 +95,8 @@ def report_connections():
             print(f"  {label}: {state} (CALENDARS.md)")
         for key, label, guide in (("files_list", "Shared files", "TOOLS.md"), ("inbox_read", "Inbox", "TOOLS.md"),
                                   ("email_send", "SMTP delivery", "TOOLS.md"), ("mac_mail_send", "Apple Mail", "MAC.md"),
-                                  ("book_restaurant", "Restaurant booking provider", "RESERVATIONS.md")):
+                                  ("book_restaurant", "Restaurant booking provider", "RESERVATIONS.md"),
+                                  ("ask_claude", "Claude API", "ASSISTANTS.md"), ("ask_openai", "OpenAI API", "ASSISTANTS.md")):
             state = "configured" if catalog.get(key, {}).get("available") else "not configured"
             print(f"  {label}: {state} ({guide})")
 

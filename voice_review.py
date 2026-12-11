@@ -19,6 +19,14 @@ def response(status, spoken, *, accepted=False):
 
 def action_details(pending):
     name, args = pending["name"], pending["arguments"]
+    if name in {"ask_claude", "ask_openai"} and set(args) == {"model", "prompt"}:
+        if not all(isinstance(value, str) and value.strip() and value.isprintable() for value in args.values()):
+            return None
+        provider = "Anthropic" if name == "ask_claude" else "OpenAI"
+        detail = (f"Send text to {provider}. API usage may be billed. Model: {args['model']}. "
+                  f"Request begins. {args['prompt']} End of request.")
+        return detail if len(detail) <= 500 else None
+
     if name in {"email_send", "mac_mail_send"} and set(args) == {"to", "subject", "body"}:
         if not all(isinstance(v, str) and v.strip() and v.isprintable() for v in args.values()):
             return None

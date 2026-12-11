@@ -3,6 +3,7 @@ import http.client
 import json
 import os
 from pathlib import Path
+from time import monotonic, sleep
 import tempfile
 import threading
 import unittest
@@ -59,6 +60,21 @@ class AgentHTTPTests(unittest.TestCase):
                     body=None if body is None else json.dumps(body))
         res = con.getresponse()
         return res.status, json.loads(res.read())
+
+    def test_siri_to_phone_assistant_handoff_without_model(self):
+        body = {"session_id": "main", "request_id": "synthetic-muse", "text": "Ask Muse to compare two menus"}
+        code, first = self.api("/api/agent/voice", body)
+        self.assertEqual((code, first["accepted"]), (200, True))
+        self.assertTrue(self.api("/api/agent/voice", body)[1]["duplicate"])
+        deadline = monotonic() + 5
+        status, view = self.api("/api/agent?session_id=main")
+        while status == 200 and view["status"] == "busy" and monotonic() < deadline:
+            sleep(0.02)
+            status, view = self.api("/api/agent?session_id=main")
+        self.assertEqual((status, view["status"], len(view["messages"])), (200, "ready", 2))
+        self.assertEqual(view["messages"][-1]["assistant_handoffs"],
+                         [{"assistant": "Muse", "prompt": "compare two menus"}])
+        self.assertEqual(self.steps, 0)
 
     def test_speech_request_resumes_after_phone_review(self):
         code, start = self.api("/api/agent/turn", {"text": "Update the brief and draft an email to Alex."})

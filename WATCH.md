@@ -4,7 +4,7 @@ Say **“Siri, Ask Daybook”**, wait for dictation to start, then ask your ques
 
 ## Connect the iPhone first
 
-Finish [private phone access](PHONE.md), enable the local assistant model described in [the README](README.md), and send a test request from Assistant on your iPhone. Keep the server awake and running. For example, the turn URL for a machine named `my-computer.example-tailnet.ts.net` would be `https://my-computer.example-tailnet.ts.net/api/agent/voice`. Use the actual HTTPS hostname from your setup.
+Finish [private phone access](PHONE.md), then send a test request from Assistant on your iPhone. Keep the server awake and running. Explicit requests like “Ask Muse to suggest three dinner ideas” work without a model. Enable the [local model](README.md#start) for open-ended requests. For example, the turn URL for a machine named `my-computer.example-tailnet.ts.net` would be `https://my-computer.example-tailnet.ts.net/api/agent/voice`. Use the actual HTTPS hostname from your setup.
 
 ## Install the template from your Mac
 
@@ -16,7 +16,7 @@ Finish [private phone access](PHONE.md), enable the local assistant model descri
    ```
 
 2. Inspect the four actions, add the shortcut, and name it **Ask Daybook**. Edit **Get Contents of URL** and replace `https://daybook.invalid/api/agent/voice` with your turn URL.
-3. Enable iCloud sync for Shortcuts on your Mac and iPhone. On iPhone, run the shortcut, allow dictation and access to your Daybook hostname when prompted, and ask “What tools can you use?” Check that you hear a reply and see the turn in Assistant.
+3. Enable iCloud sync for Shortcuts on your Mac and iPhone. On iPhone, run the shortcut, allow dictation and access to your Daybook hostname when prompted, and ask “Prepare for Claude: Suggest three dinner ideas.” Check that you hear a reply and see the turn in Assistant.
 4. In the shortcut’s **Details**, enable **Show on Apple Watch**. Open the watch’s Shortcuts app and tap **Ask Daybook**. You can also add it as a watch-face complication.
 
 The generator’s action chain and variable bindings have automated tests. Native signing, import, Siri invocation and watch hardware still need verification on your devices. If your Shortcuts version rejects the template or shows a disconnected variable, create the shortcut directly as described below. [Apple’s shortcut signing guide](https://support.apple.com/guide/shortcuts-mac/apd455c82f02/mac) · [Apple Watch shortcut setup](https://support.apple.com/guide/shortcuts/run-shortcuts-from-apple-watch-apd5888b0858/ios)
@@ -38,7 +38,7 @@ Try the shortcut on iPhone, then enable **Show on Apple Watch** in its Details. 
 
 For a long request, Siri reads a receipt while Daybook continues working. Run **Ask Daybook** again and dictate **“Daybook update”** to hear the latest answer in the same conversation. You can also open Assistant on your phone. Returning to the conversation or reconnecting refreshes its messages. While a saved request is running, the visible conversation checks for the result automatically. Tap **Refresh status** while a request is running, or **Refresh conversation** when the conversation is ready. For a standalone restaurant search without a booking provider, Siri reads the requested details and tells you where to check tables on your phone.
 
-When an action is waiting, run the same shortcut and dictate **“Review pending action.”** For a new local Daybook calendar event, Siri reads the calendar, title, dates and times. For a short plain-text email, Siri reads the delivery method, recipient, subject and entire body aloud. Use this where it is appropriate to hear those details.
+When an action is waiting, run the same shortcut and dictate **“Review pending action.”** For a new local Daybook calendar event, Siri reads the calendar, title, dates and times. For a short plain-text email, Siri reads the delivery method, recipient, subject and entire body aloud. For a short [Claude or OpenAI API request](ASSISTANTS.md), Siri reads the provider, billing notice, model and complete prompt. Longer or multiline requests need review on the phone. Use this where it is appropriate to hear those details.
 
 1. Listen to the full review and its code.
 2. Run **Ask Daybook** again. Say **“Confirm Daybook”** followed by the individual digits Siri gave you, or **“Cancel Daybook”** followed by those digits. Each code belongs to that one proposal and expires after five minutes.
