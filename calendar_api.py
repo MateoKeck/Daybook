@@ -94,9 +94,13 @@ def _google_base():
     return GOOGLE_URL + quote(calendar_id, safe="") + "/events"
 
 
-def _google_event(item):
+def _google_event(item, *, include_invitees=False):
     start, end = item["start"], item["end"]
-    return {"id": item["id"], "title": item.get("summary") or "Busy",
+    guests = {}
+    if include_invitees and not item.get("attendeesOmitted") and item.get("visibility") != "private":
+        guests["invitees"] = [a.get("displayName") or a.get("email") or "Unnamed guest"
+                              for a in item.get("attendees", []) if not a.get("self")]
+    return {**guests, "id": item["id"], "title": item.get("summary") or "Busy",
             "allDay": "date" in start, "start": start.get("dateTime", start.get("date")),
             "end": end.get("dateTime", end.get("date")), "provider": "google",
             "calendar": "google", "scope": _scope("google"),
@@ -119,27 +123,37 @@ def _apple_calendar():
         yield matches[0]
 
 
-def _apple_event(component):
+def _apple_event(component, *, include_invitees=False):
     start, end = component.start, component.end
     recurrence = component.get("RECURRENCE-ID")
     uid = str(component["UID"])
     recurring = recurrence is not None or "RRULE" in component or "RDATE" in component
     event_id = uid if not recurring else json.dumps([uid, start.isoformat()])
-    return {"id": event_id, "title": str(component.get("SUMMARY") or "Busy"),
+    guests = {}
+    if include_invitees:
+        attendees = component.get("ATTENDEE", [])
+        if not isinstance(attendees, list):
+            attendees = [attendees]
+        guests["invitees"] = [str(a.params.get("CN") or str(a).removeprefix("mailto:")) for a in attendees]
+        # Compare the displayed occurrence again when applying a reviewed move.
+        version = [uid, str(component.get("SUMMARY", "")), start.isoformat(), end.isoformat(),
+                   sorted(a.to_ical().hex() for a in attendees), str(component.get("SEQUENCE", ""))]
+        guests["etag"] = hashlib.sha256(json.dumps(version).encode()).hexdigest()
+    return {**guests, "id": event_id, "title": str(component.get("SUMMARY") or "Busy"),
             "start": start.isoformat(), "end": end.isoformat(),
             "allDay": not isinstance(start, datetime), "provider": "apple",
             "calendar": "apple", "scope": _scope("apple"), "readOnly": recurring,
             "location": str(component.get("LOCATION", ""))}
 
 
-def events(provider, start, end):
+def events(provider, start, end, *, include_invitees=False):
     lower, upper = _instant(start), _instant(end)
     if upper <= lower:
         raise ValueError("The calendar window must have a positive duration.")
     if provider == "apple":
         with _apple_calendar() as cal:
             items = cal.search(event=True, start=lower, end=upper, expand=True)
-            return [_apple_event(item.component) for item in items
+            return [_apple_event(item.component, include_invitees=include_invitees) for item in items
                     if str(item.component.get("STATUS", "")) != "CANCELLED"]
     if provider != "google":
         raise ValueError("Unknown calendar provider.")
@@ -151,7 +165,7 @@ def events(provider, start, end):
             response = session.get(_google_base(), params=params, timeout=15)
             response.raise_for_status()
             page = response.json()
-            result.extend(_google_event(item) for item in page.get("items", [])
+            result.extend(_google_event(item, include_invitees=include_invitees) for item in page.get("items", [])
                           if item.get("status") != "cancelled")
             if not page.get("nextPageToken"):
                 return result
@@ -201,6 +215,8 @@ def _apple_apply(op, data):
         parts = item.icalendar_instance.walk("VEVENT")
         if len(parts) != 1 or any(key in parts[0] for key in ("RRULE", "RDATE", "RECURRENCE-ID")):
             raise ValueError("Edit individual iCloud recurring events in Apple Calendar.")
+        if data.get("etag") and _apple_event(parts[0], include_invitees=True)["etag"] != data["etag"]:
+            raise ValueError("The iCloud event changed. Review its current details.")
         if op == "delete":
             item.delete()
             return {"deleted": True}

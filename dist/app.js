@@ -2,6 +2,7 @@
 const $ = selector => document.querySelector(selector);
 function esc(s=''){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 const paths={
+ mic:'<rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0m-7 7v4m-3 0h6"/>',
  today:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
  calendar:'<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v5m10-5v5M3 11h18"/>',
  tasks:'<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 12 3 3 7-7"/>',
@@ -40,19 +41,30 @@ function taskRows(tasks){return tasks.map(t=>'<div class="row"><button aria-labe
 function card(title,ic,link,body){return '<article class="card"><header class="cardhead"><div class="section-title">'+icon(ic)+'<h2>'+title+'</h2></div><button class="link" data-nav="'+link+'">View all</button></header><div class="cardbody">'+body+'</div></article>';}
 function weatherHTML(){let w=DB.weatherInfo||{label:'San Francisco',condition:'Loading forecast…'};return '<span class="weathericon">'+icon('sun')+'</span><div><b>'+esc(w.label)+'</b> <span>'+esc(w.ready?w.temp+'°F · '+w.condition:w.condition)+'</span><br><small>'+esc(w.ready?'High '+w.high+'° · Low '+w.low+'° · ':'')+'<a style="color:inherit" href="https://open-meteo.com/" target="_blank" rel="noreferrer">Open-Meteo</a></small></div><button class="link loc" data-act="weather">Use my location</button>';}
 function renderToday(){
- let d=new Date(), events=eventsOn(today()), tasks=state.tasks.filter(t=>t.date===today()||(!t.done&&t.date&&t.date<today())), open=tasks.filter(t=>!t.done).length, greeting=d.getHours()<12?'Good morning':d.getHours()<18?'Good afternoon':'Good evening';
- let brief=events.length?'You have '+events.length+' calendar '+(events.length===1?'event':'events')+' and '+open+' open '+(open===1?'task':'tasks')+' on your list.':open?'Your calendar is clear. You have '+open+' open '+(open===1?'task':'tasks')+' to work through.':'Your calendar and task list are clear for today.';
- if(events.length){const next=events.find(e=>e.time&&e.time>d.toTimeString().slice(0,5));const first=events[0];brief=next?'Next on your calendar is '+next.title+' at '+fmtTime(next.time)+'.':first.time?'Your schedule today runs from '+fmtTime(first.time)+' to '+fmtTime(events[events.length-1].endTime)+'.':'Your first calendar entry is '+first.title+'.';}
- $('#content').innerHTML='<div class="titlebar"><div><h1>Today</h1><p class="date">'+d.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric',year:'numeric'})+'</p></div><button class="primary" data-act="add">'+icon('plus')+' Add new</button></div><div class="hero"><img src="bay.svg" alt=""><div class="herocopy"><div class="eyebrow">'+icon('todaylight')+' Daily briefing'+(state.sample?' <span class="demolabel">Sample day</span>':'')+'</div><h2>'+greeting+'.</h2><p>'+esc(brief)+'</p><div class="briefnums"><span class="counter">'+icon('calendar')+' '+events.length+' events</span><span aria-hidden="true">·</span><span class="counter">'+icon('tasks')+' '+open+' open tasks</span></div></div></div><form class="assistantbar" id="askbar"><span class="spark">'+icon('assistant')+'</span><input aria-label="Ask your assistant" placeholder="Ask your assistant or capture a task…" maxlength="4000"><button title="Open assistant" aria-label="Open assistant">'+icon('send')+'</button></form><div class="cards">'+card('Your schedule','calendar','calendar',eventRows(events.slice(0,5))||'<p class="empty">No events scheduled for today.</p>')+card('Your tasks','tasks','tasks',taskRows(tasks.slice(0,5))||'<p class="empty">You’re all caught up.</p>')+'</div><div class="weather" id="weather">'+weatherHTML()+'</div>'+(state.sample?'<div class="sample">Sample schedule and tasks <span>·</span><button data-act="fresh">Remove samples</button></div>':'');
- $('#askbar').onsubmit=e=>{e.preventDefault();DaybookExtra.ask(e.currentTarget.querySelector('input').value);};
+ const now=new Date(), date=today(), events=eventsOn(date);
+ const tasks=state.tasks.filter(t=>!t.done && t.date && t.date<=date)
+   .sort((a,b)=>a.date.localeCompare(b.date) || (a.time||'24:00').localeCompare(b.time||'24:00'));
+ const next=events.find(e=>e.date===date && e.time && e.time>=now.toTimeString().slice(0,5));
+ const greeting=now.getHours()<12?'Good morning':now.getHours()<18?'Good afternoon':'Good evening';
+ const row=e=>'<button class="next-meeting" data-act="meeting" data-id="'+esc(e.id)+'" data-provider="'+esc(e.provider||'local')+'"><span><b>'+esc(e.title)+'</b><small>'+esc(fmtTime(e.time))+' – '+esc(fmtTime(e.endTime))+' · '+esc(e.scope||'Personal')+'</small></span>'+icon('right')+'</button>';
+ $('#content').innerHTML='<div class="today-home"><header class="home-heading"><div><p class="home-date">'+esc(now.toLocaleDateString(undefined,{weekday:'long',month:'long',day:'numeric'}))+'</p><h1>'+greeting+'.</h1></div><button class="home-add" data-act="add" aria-label="Add new">'+icon('plus')+'</button></header>'+
+   '<div class="home-weather" id="weather">'+weatherHTML()+'</div>'+
+   (state.sample?'<div class="home-samples">Sample day <button data-act="fresh">Remove samples</button></div>':'')+
+   '<div class="home-glance"><section><header><h2>Up next</h2><button data-nav="calendar">Calendar</button></header>'+
+   (next?row(next):'<p class="home-empty">No more timed events today.</p>')+'</section>'+
+   '<section><header><h2>Today’s priority</h2><button data-nav="tasks">Tasks</button></header>'+
+   (tasks.length?taskRows(tasks.slice(0,1)):'<p class="home-empty">You’re caught up on tasks due today.</p>')+'</section></div>'+
+   '<section class="home-voice" aria-label="Assistant"><button data-act="home-talk" class="talk"><span class="voice-ring">'+icon('mic')+'</span><strong>Talk to Daybook</strong></button><button class="type-request" data-nav="assistant">Type a request</button></section></div>';
 }
 function navigate(v){if(v==='today' && DB.status.backend)void refresh(today());if(!labels[v])v='today';document.body.classList.remove('menuopen');if(location.hash.slice(1)!==v)location.hash=v;else render();}
 function render(){
  view=labels[location.hash.slice(1)]?location.hash.slice(1):'today';document.title='Daybook · '+labels[view];
+ document.body.classList.toggle('home-screen',view==='today');
+ document.querySelector('meta[name="theme-color"]').content=view==='today'?'#0b1016':'#f8f9f5';
  const nav=k=>'<button class="navitem '+(view===k?'active':'')+'" '+(view===k?'aria-current="page"':'')+' data-nav="'+k+'">'+icon(k)+labels[k]+'</button>';
  $('#nav').innerHTML=['today','calendar','tasks'].map(nav).join('')+'<div class="micro">Assistant</div>'+['assistant','approvals','connections'].map(nav).join('');
  $('#railfoot').innerHTML='<div class="profile"><span class="avatar">'+icon('todaylight')+'</span><span><b>My workspace</b><br><small>Personal & work</small></span></div>';
- $('#crumb').innerHTML='Workspace <span>/</span> <strong>'+labels[view]+'</strong>';$('.search').innerHTML=icon('search')+'<span>Search</span><kbd>⌘ K</kbd>';$('#bell').innerHTML=icon('bell');
+ $('#crumb').innerHTML=view==='today'?'<strong class="daybook-wordmark">Daybook</strong>':'Workspace <span>/</span> <strong>'+labels[view]+'</strong>';$('.search').innerHTML=icon('search')+'<span>Search</span><kbd>⌘ K</kbd>';$('#bell').innerHTML=icon('bell');
  if(view==='today')renderToday();else if(['tasks','calendar'].includes(view))DaybookViews.render(view);else DaybookExtra.render(view);
 }
 async function refresh(date=today()){
@@ -66,11 +78,16 @@ const DB=window.DB={state,save,render,navigate,reloadWorkspace:()=>DaybookServic
 function search(){modal('Search workspace','<label>Search tasks and events<input id="q" autofocus type="search" placeholder="Search by title"></label><div id="results"></div>');function update(){let q=$('#q').value.trim().toLowerCase(),ts=state.tasks.filter(t=>t.title.toLowerCase().includes(q)).slice(0,7),es=[...state.events,...DB.remoteEvents].filter(e=>e.title.toLowerCase().includes(q)).slice(0,7);$('#results').innerHTML=taskRows(ts)+eventRows(es)||'<p class="empty">No matches.</p>';}$('#q').oninput=update;update();}
 document.addEventListener('click',e=>{
  const b=e.target.closest('[data-nav],[data-act]');if(!b)return;if(b.dataset.nav){navigate(b.dataset.nav);return;}let act=b.dataset.act,id=b.dataset.id,task=state.tasks.find(t=>t.id===id);
+ if(act==='home-talk')DaybookExtra.talk();
+ if(act==='meeting'){
+   const event=eventsOn(today()).find(item=>item.id===id && (item.provider||'local')===b.dataset.provider);
+   if(event)DaybookExtra.openMeeting(event);
+ }
  if(act==='menu')document.body.classList.toggle('menuopen');
  if(act==='search')search();if(act==='close')close();
  if(act==='add')modal('Add new','<button class="row" data-act="task-new">'+icon('tasks')+' Task or reminder</button><button class="row" data-act="event-new">'+icon('calendar')+' Calendar event</button>');
  if(act==='task-new'||act==='task-edit'){close();DaybookViews.taskForm(task);}
- if(act==='event-new'||act==='event-edit'){close();let event=[...state.events,...DB.remoteEvents].find(i=>i.id===id&&(!b.dataset.provider||(i.provider||'local')===b.dataset.provider));DaybookExtra.eventForm(event);}
+ if(act==='event-new'||act==='event-edit'){close();let event=[...state.events,...DB.remoteEvents].find(i=>i.id===id&&(!b.dataset.provider||(i.provider||'local')===b.dataset.provider));if(view==='calendar' && event && act==='event-edit')DaybookExtra.openMeeting(event);else DaybookExtra.eventForm(event);}
  if(act==='toggle'&&task){task.done=!task.done;task.sample=false;save();render();if($('#q'))$('#q').oninput();}
  if(act==='weather')DaybookServices.weather(DB,true);
  if(act==='fresh'){state.events=state.events.filter(i=>!i.sample);state.tasks=state.tasks.filter(i=>!i.sample);state.sample=false;save();render();}

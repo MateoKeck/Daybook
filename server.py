@@ -445,7 +445,7 @@ class Handler(SimpleHTTPRequestHandler):
             for provider in connections():
                 if provider.get("connected"):
                     try:
-                        events.extend(calendar_module().list_events(provider["id"], start.isoformat(), end.isoformat()))
+                        events.extend(calendar_module().list_events(provider["id"], start.isoformat(), end.isoformat(), include_invitees=True))
                     except Exception:
                         errors.append(f"{provider['name']} could not be read. Check your calendar configuration.")
             return {"events": sorted(events, key=lambda e: str(e.get("start", ""))), "errors": errors}
