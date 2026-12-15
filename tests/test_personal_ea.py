@@ -205,6 +205,18 @@ class PersonalEATests(unittest.TestCase):
             self.assertIn("separately", self.ask("Remember my interests are reading and book collecting with her next " + action))
         self.model.assert_not_called()
 
+    def test_comma_separates_both_list_items_and_requests(self):
+        for noun in ("book collecting", "text messages", "book clubs"):
+            value = f"reading, {noun}, and hiking"
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+            for action in ("book a table", "text Alex", "please send my notes"):
+                for utterance in (f"reading, {action}, and hiking", value + ", " + action):
+                    self.assertIn("separately", self.ask("Remember my interests are " + utterance))
+                    self.assertEqual(self.ask("What are my interests?"), value)
+        self.assertIsNone(self.rt.get("main")["pending"])
+        self.model.assert_not_called()
+
     def test_additional_followup_separators_and_unknown_forget(self):
         self.ask("Remember my city is Seattle.")
         for separator in (" & ", " - ", " – ", " — ", " plus ", " and after that ",

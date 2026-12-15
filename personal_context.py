@@ -11,7 +11,7 @@ QUOTED_TEXT = re.compile(
     r"|(?<=s)['’](?=\s+and\s+[\w-]+['’]s?\s))*"
     r"['’](?=\s|[.,!?:;]|$)", re.I)
 MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
-COORDINATORS = {"and", "&", "plus"}
+LIST_SEPARATORS = {"and", "&", "plus", ","}
 BOOK_EVENT = r"book (?:fairs?|clubs?)(?: meetings?)?"
 PREFERENCE_NOUN = rf"(?:book collecting|text messages?|{BOOK_EVENT})"
 OPTIONAL_MODIFIER = rf"(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*"
@@ -133,7 +133,7 @@ def has_preference_followup(text, preference):
     noun_start = 0 if preference else None
     for index, clause in enumerate(boundaries):
         link = clause["link"].strip().casefold()
-        if clause["prefix"] or (link not in COORDINATORS and link not in {",", "next"}):
+        if clause["prefix"] or (link not in LIST_SEPARATORS and link != "next"):
             noun_start = None
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
@@ -148,7 +148,7 @@ def has_preference_followup(text, preference):
             continue
         # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
         # still introduces an action, and later clauses are always inspected separately.
-        if link in COORDINATORS and not clause["prefix"]:
+        if link in LIST_SEPARATORS and not clause["prefix"]:
             # A delimiter may occur within a modifier (“collecting for next year”).
             # The uncut noun can be valid while a later request still needs handling:
             # every boundary gets its own turn in this loop.
