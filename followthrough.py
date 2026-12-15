@@ -93,6 +93,17 @@ class Store:
                             (compact(data),sid,item["id"],item["revision"]))
         return change.rowcount == 1
 
+    def save_poll(self, sid, item):
+        # Routine cursor movement should not invalidate a user editing the watch.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            result = db.execute("""UPDATE follow_items SET data=json_set(data,
+                '$.watch.uid',?, '$.poll_after',?, '$.reason',?) WHERE sid=? AND id=? AND revision=?
+                AND COALESCE(json_extract(data,'$.poll_after'),0) < ?""",
+                (item["watch"]["uid"],item["poll_after"],item["reason"],sid,item["id"],
+                 item["revision"],item["poll_after"]))
+            if not result.rowcount:
+                raise ValueError("The watch changed during this check.")
+
     def save(self, sid, item):
         with closing(sqlite3.connect(self.path)) as db, db:
             if not self.update(db, sid, item):
@@ -153,10 +164,14 @@ class Store:
             else:
                 item["poll_after"] = now + 60
                 watch["uid"] = uid
+                item["reason"] = "Waiting for an email reply"
                 if message:
                     item.update(reason="Matching email reply", signal=message, status="queued", watch=None, due=None)
-            self.save(sid,item)
-            item["revision"] += 1
+            if item["status"] == "queued":
+                self.save(sid,item)
+                item["revision"] += 1
+            else:
+                self.save_poll(sid,item)
         if item["status"] != "queued" and item.get("due") is not None and item["due"] <= now:
             item.update(status="queued", reason="Scheduled check-in", due=None, signal=None)
             self.save(sid,item)
@@ -169,6 +184,23 @@ def public(item):
     return {k:item[k] for k in ("id","revision","kind","instruction","status","due","reason")} | {
         "source_kind": source.get("kind"), "source_text": source.get("text", "")[:600],
         "limited": source.get("limited", False), "sender": watch.get("sender"), "subject": watch.get("subject")}
+
+
+MANAGEMENT = {"goal_check_in": "schedule", "goal_watch_reply": "watch", "goal_finish": "close"}
+
+
+def management_tools(item):
+    from assistant_tools import _tool
+    goal = {"type": "string", "enum": [item["instruction"]]}
+    text = {"type": "string", "minLength": 1, "maxLength": 180}
+    watch = _tool("goal_watch_reply", "Watch INBOX for the first new email from this exact sender with this subject phrase, then revisit this goal.",
+                  {"goal": goal, "sender": text, "subject": text}, ("goal", "sender", "subject"), True)
+    watch["available"], watch["availability_reason"] = email_tools.imap_readiness()
+    return [_tool("goal_check_in", "Schedule a single future check-in for this tracked goal.",
+                  {"goal": goal, "when": {**text, "description": "Future ISO 8601 date and time with numeric UTC offset."}},
+                  ("goal", "when"), True), watch,
+            _tool("goal_finish", "Close the completed goal and stop its timer and reply watch.",
+                  {"goal": goal}, ("goal",), True)]
 
 
 def status_request(text):
@@ -184,14 +216,19 @@ def start_item(runtime, state, item, *, user_already_present=False):
                  "text":m.get("content","")[:1200]} for m in recent[-12:] if m.get("content")]
     reason = item["reason"]
     source = item.get("source")
-    data = {"reason":reason, "earlier_progress":progress, "source":source, "matched_reply":item.get("signal")}
+    data = {"reason":reason, "earlier_progress":progress, "source":source,
+            "matched_reply":item.get("signal") or item.get("last_reply"),
+            "next_check_in":datetime.fromtimestamp(item["due"]).astimezone().isoformat() if item.get("due") else None}
     start = len(state["history"]) - int(user_already_present)
     if not user_already_present:
         instruction = item["instruction"]
         note = item.pop("user_note","")
         if note:
             instruction += "\nMy update: " + note
-        state["history"].append({"role":"user", "content":instruction})
+        message = {"role":"user", "content":instruction}
+        if reason in {"Scheduled check-in","Matching email reply"}:
+            message["follow_reason"] = reason
+        state["history"].append(message)
     state["history"].extend([{"role":"assistant","content":"","tool_calls":[{"type":"function",
         "function":{"name":"follow_context","arguments":{}}}]},
         {"role":"tool","tool_name":"follow_context","content":compact(data),"outcome":"read"}])

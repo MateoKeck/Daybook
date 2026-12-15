@@ -57,29 +57,30 @@ def share_workflow():
     def attached(source):
         return token("\ufffc", {"{0, 1}": source})
 
-    def branch(kind, source, instruction_id):
+    def branch(kind, source, instruction_id, endpoint_id):
         response, lookup = uid(), uid()
         fields = [item("instruction", attached(output(instruction_id, "Provided Input"))),
                   item(kind, attached(source))]
         values = {"WFSerializationType":"WFDictionaryFieldValue", "Value":{"WFDictionaryFieldValueItems":fields}}
-        return [action("downloadurl", UUID=response, WFURL="https://daybook.invalid/api/agent/share",
+        return [action("downloadurl", UUID=response, WFURL=attached(output(endpoint_id,"URL")),
                        WFHTTPMethod="POST", WFHTTPBodyType="JSON", WFJSONValues=values),
                 action("getvalueforkey", UUID=lookup, WFDictionaryKey="spoken", WFGetDictionaryValueType="Value",
                        WFInput=variable(response,"Contents of URL")),
                 action("showresult", Text=attached(output(lookup,"Dictionary Value")))]
 
-    group, instruction, encoded, text = uid(), uid(), uid(), uid()
+    group, instruction, encoded, text, endpoint = uid(), uid(), uid(), uid(), uid()
     source = {"WFSerializationType":"WFTextTokenAttachment", "Value":{"Type":"ExtensionInput"}}
     names = ["Text or link", "Screenshot or PDF"]
     menu = "choosefrommenu"
-    actions = [action("ask", UUID=instruction, WFAskActionPrompt="What should Jarvis do with this?", WFInputType="Text"),
+    actions = [action("url", UUID=endpoint, WFURLActionURL="https://daybook.invalid/api/agent/share"),
+               action("ask", UUID=instruction, WFAskActionPrompt="What should Jarvis do with this?", WFInputType="Text"),
                action(menu, GroupingIdentifier=group, WFControlFlowMode=0, WFMenuPrompt="What are you sharing?", WFMenuItems=names),
                action(menu, GroupingIdentifier=group, WFControlFlowMode=1, WFMenuItemTitle=names[0]),
                action("gettext", UUID=text, WFTextActionText=attached({"Type":"ExtensionInput"}))]
-    actions += branch("text",output(text,"Text"),instruction)
+    actions += branch("text",output(text,"Text"),instruction,endpoint)
     actions += [action(menu, GroupingIdentifier=group, WFControlFlowMode=1, WFMenuItemTitle=names[1]),
                 action("base64encode", UUID=encoded, WFInput=source, WFEncodeMode="Encode", WFBase64LineBreakMode="None")]
-    actions += branch("file_base64",output(encoded,"Base64 Encoded"),instruction)
+    actions += branch("file_base64",output(encoded,"Base64 Encoded"),instruction,endpoint)
     actions.append(action(menu, GroupingIdentifier=group, WFControlFlowMode=2))
     return {"WFWorkflowTypes":["ActionExtension"], "WFWorkflowHasShortcutInputVariables":True,
             "WFWorkflowInputContentItemClasses":["WFStringContentItem","WFURLContentItem","WFSafariWebPageContentItem",

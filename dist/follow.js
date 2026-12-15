@@ -1,6 +1,7 @@
 /* Sharing and follow-through live inside the existing Assistant conversation. */
 window.DaybookFollow = (() => {
   function interfaceFor({html, btn, field, inp, modal, info, api, connected, local, save, refresh, toast}) {
+    const importing=new Set();
     const button = (label,action,id) => btn(label,action,'','data-id="'+html(id)+'"');
     function render(items=[]) {
       const drafts=local();
@@ -38,6 +39,7 @@ window.DaybookFollow = (() => {
         (goal?'':field('Selected text or link','<textarea name="text" maxlength="12000"></textarea>')+
           (onMac?field('Or choose a screenshot or PDF','<input type="file" name="file" accept="image/png,image/jpeg,application/pdf">'):''))+
         '<p>'+(onMac?(goal?'I’ll start in this conversation and check back in 24 hours. You can change the time.':'Text extraction runs on your Mac. Web links are kept as references.'):'This preview saves a draft on this device. Use the Mac-backed app for check-ins, file reading, and replies.')+'</p>'+
+        (!goal?'<p><a href="https://github.com/MateoKeck/Daybook/blob/main/FOLLOW.md#add-share-to-jarvis-to-the-iphone-share-sheet" target="_blank" rel="noopener noreferrer">Install the iPhone share shortcut</a></p>':'')+
         '<button class="dbx-btn primary">'+(onMac?(goal?'Track goal':'Share with Daybook'):'Save draft')+'</button>',async data=>{
           const item={instruction:String(data.get('instruction')||'').trim(),request_id:key};
           if(!item.instruction)throw Error('Add an instruction.');
@@ -61,9 +63,17 @@ window.DaybookFollow = (() => {
           await navigator.clipboard.writeText([item.instruction,item.text].filter(Boolean).join('\n\n'));
           toast('Copied for your Mac-backed Assistant');return;
         }
-        if(action==='follow-import')await api('agent/'+(item.kind==='goal'?'goal':'share'),'POST',
-          {instruction:item.instruction,request_id:item.id,...(item.kind==='share'?{text:item.text}:{})});
-        drafts.splice(index,1);save();await refresh();return;
+        if(importing.has(id))return;
+        if(action==='follow-import'){
+          importing.add(id);
+          try{
+            await api('agent/'+(item.kind==='goal'?'goal':'share'),'POST',
+              {instruction:item.instruction,request_id:item.id,...(item.kind==='share'?{text:item.text}:{})});
+          }finally{importing.delete(id);}
+        }
+        const current=drafts.findIndex(d=>d.id===id);
+        if(current>=0)drafts.splice(current,1);
+        save();await refresh();return;
       }
       const item=items.find(i=>i.id===id);
       if(!item)return;

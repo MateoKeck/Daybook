@@ -36,7 +36,11 @@ window.DaybookExtra = (() => {
   const hasTools = () => !!db().status?.backend || agentEnabled();
   const follow=window.DaybookFollow.interfaceFor({html,btn,field,inp,modal,info,api,connected:hasTools,
     local:()=>list('followDrafts'),save:saved,toast:notify,refresh:async()=>{
-      if(hasTools())await readSession(true);
+      if(hasTools()){
+        actionRevision++;
+        if(readPromise)await readPromise;
+        await readSession(true);
+      }
       redrawChat();
     }});
   const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
@@ -183,7 +187,7 @@ window.DaybookExtra = (() => {
     const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
     const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
-      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.follow_reason?html(m.follow_reason):m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox():'')+follow.render(session?.follow_items||[])+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
@@ -319,6 +323,18 @@ window.DaybookExtra = (() => {
     composerText='';sending=true;
     history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
     try {
+      if(!hasTools()){
+        const goal=text.match(/^(?:own this until (?:it['’]s|it is) done|follow (?:through|up) on|track (?:this|a) goal)\s*[:,\-]?\s+([\s\S]+)$/i);
+        if(goal){
+          if(goal[1].trim().length>2000){reply('Please keep the goal under 2,001 characters.');return;}
+          list('followDrafts').push({id:crypto.randomUUID(),kind:'goal',instruction:goal[1].trim(),text:''});
+          reply('Goal saved on this device. Open your Mac-backed Assistant to run check-ins.');return;
+        }
+        if(/^(?:what am i following up on|show my goals|what are my open goals|show my follow-ups)[.?!]?$/i.test(text)){
+          const drafts=list('followDrafts').map(i=>i.instruction);
+          reply(drafts.length?'Saved on this device:\n'+drafts.join('\n'):'You have no follow-up drafts on this device.');return;
+        }
+      }
       if(compoundShopping && !addressed){reply('Open your Mac-backed Daybook with its local model running to handle this multi-step request.');return;}
       if(shopping){reply('Your search is ready. Choose an item on Amazon to continue.',{amazon_searches:[shopping]});return;}
       if(addressed){reply('Your request is ready. Copy it and send it in '+addressed.assistant+'.',{assistant_handoffs:[addressed]});return;}

@@ -15,6 +15,7 @@ function fixture() {
     focus() { document.activeElement=this; },
     setSelectionRange(start,end) { this.selectionStart=start; this.selectionEnd=end; }
   });
+  const closeGoal = {dataset: {x:'follow-close',id:'fixture-goal'}};
   const decline = {dataset: {x:'agent-decline', id:'fixture-approval'}};
   const pane = {
     get innerHTML() { return markup; },
@@ -28,7 +29,10 @@ function fixture() {
       if (key === '#dbx-compose textarea') return input;
       return null;
     },
-    querySelectorAll: () => pane.innerHTML.includes('data-id="fixture-approval"') ? [decline] : []
+    querySelectorAll: () => [
+      ...(pane.innerHTML.includes('data-id="fixture-approval"') ? [decline] : []),
+      ...(pane.innerHTML.includes('data-id="fixture-goal"') ? [closeGoal] : [])
+    ]
   };
   const listen = (name, callback) => listeners.set(name, callback);
   const document = { hidden: false, querySelector: () => null, getElementById: () => pane, addEventListener: listen };
@@ -36,7 +40,7 @@ function fixture() {
   const location = { hash: '#assistant' };
   let nextTimer = 0;
   const context = vm.createContext({
-    window, document, location, URL,
+    window, document, location, URL, crypto:require("node:crypto").webcrypto,
     setTimeout(callback) { timers.set(++nextTimer, callback); return nextTimer; },
     clearTimeout(id) { timers.delete(id); },
     fetch(route, options) {
@@ -55,7 +59,7 @@ function fixture() {
   function tick() {
     for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
   }
-  return {render, ask:window.DaybookExtra.ask, deliver, signal, tick, timers, pane, document, requests, location, decline, status:window.DB.status, get input() { return input; }};
+  return {render, closeGoal, followFactory:window.DaybookFollow.interfaceFor, ask:window.DaybookExtra.ask, deliver, signal, tick, timers, pane, document, requests, location, decline, status:window.DB.status, get input() { return input; }};
 }
 
 test('returning to a cached conversation shows the watch handoff and preserves exact approval', async () => {
@@ -242,4 +246,57 @@ test('follow-ups stay inside Assistant and show an escaped tracked goal and its 
     assert.ok(f.pane.innerHTML.includes(label),label);
   assert.doesNotMatch(f.pane.innerHTML, /Dinner <Alex>/);
   assert.equal(f.timers.size,1);
+});
+
+test('the hosted assistant can capture a goal in ordinary conversation and recall it', async () => {
+  const f=fixture();
+  f.status.backend=false;
+  f.ask("Own this until it’s done: Arrange a rehearsal dinner");
+  await new Promise(setImmediate);
+  assert.match(f.pane.innerHTML,/Goal saved on this device/);
+  f.ask("What am I following up on?");
+  await new Promise(setImmediate);
+  assert.match(f.pane.innerHTML,/Saved on this device:[\s\S]*Arrange a rehearsal dinner/);
+  assert.equal(f.requests.length,0);
+});
+
+test('closing a goal invalidates an older conversation read and requests its current state', async () => {
+  const f=fixture();
+  const row={id:'fixture-goal',revision:2,instruction:'Test dinner',status:'attention',reason:'New goal'};
+  const result=(request,items)=>request.resolve({ok:true,json:async()=>({session_id:'main',status:'ready',pending:null,messages:[],follow_items:items})});
+  f.render();
+  result(f.requests.at(-1),[row]);
+  await new Promise(setImmediate);
+  f.signal('online');
+  const stale=f.requests.at(-1);
+  f.closeGoal.onclick();
+  const edit=f.requests.at(-1);
+  assert.equal(edit.route,'/api/agent/follow');
+  result(edit,[]);
+  await new Promise(setImmediate);
+  result(stale,[row]);
+  await new Promise(setImmediate);
+  const fresh=f.requests.at(-1);
+  assert.notEqual(fresh,edit);
+  assert.equal(fresh.method,'GET');
+  result(fresh,[]);
+  await new Promise(setImmediate);
+  assert.doesNotMatch(f.pane.innerHTML,/fixture-goal/);
+});
+
+test('a delayed import only removes its own draft after another draft is dismissed', async () => {
+  const f=fixture();
+  const drafts=['first','imported','last'].map(id=>({id,kind:'goal',instruction:id}));
+  let finish,calls=0;
+  const follow=f.followFactory({local:()=>drafts,save(){},refresh:async()=>{},api:async()=>{
+    calls++;
+    await new Promise(resolve=>{finish=resolve;});
+  }});
+  const pending=follow.act('follow-import','imported',[]);
+  await follow.act('follow-import','imported',[]);
+  await follow.act('follow-dismiss','first',[]);
+  finish();
+  await pending;
+  assert.equal(calls,1);
+  assert.deepEqual(drafts.map(d=>d.id),['last']);
 });
