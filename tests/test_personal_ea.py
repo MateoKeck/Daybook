@@ -59,6 +59,7 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Remember my writing style is concise and friendly.")
         self.ask("Remember my email style is clear and text-free.")
         self.ask('Remember my favorite quote is "Hello, send my love to Alex."')
+        self.assertIn("remember",self.ask("Remember my presentation style is explain the problem then show examples"))
         for text in (
             "Remember my focus music is jazz and send my notes to Alex",
             "Forget my writing style and then email my notes",
@@ -73,9 +74,9 @@ class PersonalEATests(unittest.TestCase):
             with self.subTest(text=text):
                 answer=self.ask(text)
                 self.assertIn("separately",answer)
-                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."'})
+                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show examples"})
         self.assertIn("separately",self.rt.voice("main","Remember my city is Paris and then schedule dinner")["spoken"])
-        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."'})
+        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show examples"})
         self.model.assert_not_called()
 
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
