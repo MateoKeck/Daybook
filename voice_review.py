@@ -19,6 +19,12 @@ def response(status, spoken, *, accepted=False):
 
 def action_details(pending):
     name, args = pending["name"], pending["arguments"]
+    if name == "home_set_light" and set(args) == {"hub", "entity", "state"}:
+        if (args["state"] in {"on", "off"} and isinstance(args["hub"], str) and args["hub"].isprintable()
+                and isinstance(args["entity"], str) and re.fullmatch(r"light\.[a-z0-9_]{1,100}", args["entity"])):
+            detail = f"Turn {args['state']} the light {args['entity']} on the Home Assistant hub {args['hub']}."
+            return detail if len(detail) <= 500 else None
+        return None
     if name in {"ask_claude", "ask_openai"} and set(args) == {"model", "prompt"}:
         if not all(isinstance(value, str) and value.strip() and value.isprintable() for value in args.values()):
             return None

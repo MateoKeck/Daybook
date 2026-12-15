@@ -31,8 +31,8 @@ function fixture() {
     querySelectorAll: () => pane.innerHTML.includes('data-id="fixture-approval"') ? [decline] : []
   };
   const listen = (name, callback) => listeners.set(name, callback);
-  const document = { hidden: false, getElementById: () => pane, addEventListener: listen };
-  const window = { DB: { today: () => '2030-12-01', state: {}, status: { backend: true } }, addEventListener: listen };
+  const document = { hidden: false, querySelector: () => null, getElementById: () => pane, addEventListener: listen };
+  const window = { DB: { today: () => '2030-12-01', save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
   const location = { hash: '#assistant' };
   let nextTimer = 0;
   const context = vm.createContext({
@@ -46,7 +46,7 @@ function fixture() {
   for (const file of ['handoff.js', 'assistant.js']) {
     vm.runInContext(readFileSync(join(__dirname, '../dist', file), 'utf8'), context);
   }
-  const render = () => window.DaybookExtra.render('assistant');
+  const render = (view='assistant') => window.DaybookExtra.render(view);
   async function deliver(status, messages = [], pending = null, request = requests.at(-1)) {
     request.resolve({ ok:true, json: async () => ({session_id:'main', status, messages, pending}) });
     await new Promise(setImmediate);
@@ -55,7 +55,7 @@ function fixture() {
   function tick() {
     for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
   }
-  return {render, deliver, signal, tick, timers, pane, document, requests, location, decline, get input() { return input; }};
+  return {render, ask:window.DaybookExtra.ask, deliver, signal, tick, timers, pane, document, requests, location, decline, status:window.DB.status, get input() { return input; }};
 }
 
 test('returning to a cached conversation shows the watch handoff and preserves exact approval', async () => {
@@ -177,4 +177,56 @@ test('installed Daybook opens the conversation while preserving its original app
   const manifest = JSON.parse(readFileSync(join(__dirname, '../dist/manifest.webmanifest')));
   assert.equal(manifest.start_url, './#assistant');
   assert.equal(manifest.id, './');
+});
+
+test('Amazon handoff keeps the query on one fixed search URL and makes no checkout call', async () => {
+  const f = fixture();
+  f.render();
+  await f.deliver('ready', [{role:'assistant', content:'Choose your item.', amazon_searches:['tea & <mug> #2']}]);
+  assert.match(f.pane.innerHTML, /https:\/\/www\.amazon\.com\/s\?k=tea\+%26\+%3Cmug%3E\+%232/);
+  assert.match(f.pane.innerHTML, /tea &amp; &lt;mug&gt; #2/);
+  assert.match(f.pane.innerHTML, /See matching items/);
+  assert.deepEqual(f.requests.map(r=>[r.method,r.route]), [['GET','/api/agent?session_id=main']]);
+});
+
+test('connections shows callable agents and selected home devices separately from app links', () => {
+  const f = fixture();
+  f.status.home_entities = ['light.desk_lamp'];
+  f.status.registered_agents = ['research desk'];
+  f.render('connections');
+  assert.match(f.pane.innerHTML, /light.desk_lamp/);
+  assert.match(f.pane.innerHTML, /Ask my agent research desk/);
+  assert.match(f.pane.innerHTML, /Connect an agent/);
+});
+
+test('known Amazon product requests yield a clean exact item link without carrying tracking data', async () => {
+  const f = fixture();
+  f.render();
+  await f.deliver('ready', [{role:'assistant', content:'Review the item.', amazon_searches:[
+    'https://www.amazon.com/Fixture/dp/B012345678/ref=tracking?tag=unit-test',
+    'ASIN B099999999', 'https://unrelated.invalid/dp/B000000000?fixture-private'
+  ]}]);
+  assert.match(f.pane.innerHTML, /href="https:\/\/www\.amazon\.com\/dp\/B012345678"/);
+  assert.match(f.pane.innerHTML, /href="https:\/\/www\.amazon\.com\/dp\/B099999999"/);
+  assert.match(f.pane.innerHTML, /Review product link/);
+  assert.doesNotMatch(f.pane.innerHTML, /ref=tracking|tag=unit-test|fixture-private|unrelated.invalid/);
+});
+
+test('a compound shopping request keeps every action while ordinary item lists stay shoppable', async () => {
+  const text='Search Amazon for paper towels and check the office temperature.';
+  const offline=fixture();
+  offline.status.backend=false;
+  offline.ask(text);
+  assert.match(offline.pane.innerHTML, /local model running/);
+  assert.doesNotMatch(offline.pane.innerHTML, /See matching items/);
+  offline.ask('Search Amazon for paper towels and toilet paper.');
+  assert.match(offline.pane.innerHTML, /amazon\.com\/s\?k=paper\+towels\+and\+toilet\+paper/);
+
+  const online=fixture();
+  online.render();
+  await online.deliver('ready');
+  online.ask(text);
+  await new Promise(setImmediate);
+  const request=online.requests.find(r=>r.method==='POST');
+  assert.equal(JSON.parse(request.body).text, text);
 });

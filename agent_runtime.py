@@ -50,7 +50,10 @@ CLAIMS = {
     "book_restaurant": r"booked|reserved|confirmed",
     "calendar_delete cancel_restaurant": r"cancelled|canceled",
     "file_create file_replace docx_create xlsx_create task_create task_complete task_reschedule calendar_create calendar_update local_event_create local_event_update": r"saved|created|added|updated|edited",
-    "payment_send": r"paid|purchased|charged|transferred",
+    "payment_send": (r"paid|purchased|charged|transferred|bought|placed (?:your|the|an) order|"
+                     r"ordered(?!\s+(?:(?:these|those|the|your|my|our)\s+)?"
+                     r"(?:options|results|choices|items|suggestions|list|entries|tasks|them)\s+"
+                     r"(?:by\b|alphabetically\b|chronologically\b|from (?:most|least|highest|lowest|cheapest)\b))"),
 }
 
 
@@ -228,6 +231,12 @@ class AgentRuntime:
     def _ground_reply(cls, s, content):
         results = cls._turn_results(s)
         completed = {m["tool_name"] for m in results if m.get("outcome") == "completed"}
+        shopping_handoff = any(m.get("tool_name") == "prepare_amazon_search" and m.get("outcome") == "handoff"
+                               for m in results)
+        if shopping_handoff and (len(results) == 1 or re.search(
+                r"\b(?:order|purchase) (?:has been |was |is |successfully )?(?:placed|submitted|processed|completed|confirmed)\b",
+                content, re.I)):
+            return "Your Amazon shopping request is ready. Open the item or search in Assistant and complete checkout on Amazon."
         # Speech that implies delivery is distinct from SMTP acceptance.
         if re.search(r"\b(?:I (?:have )?delivered|(?:message|email) (?:was |has been )?delivered)\b",
                      content, re.I) and completed.intersection({"email_send", "mac_mail_send"}):
@@ -337,11 +346,48 @@ class AgentRuntime:
             normalized.append({"name": f["name"], "arguments": f["arguments"]})
         return normalized
 
+    @staticmethod
+    def _manual_reply(last):
+        from assistant_providers import APIS, direct_reply
+        import shopping
+
+        name = last.get("tool_name", "")
+        content = last["content"]
+        display = {"role": "assistant", "content": content}
+        external = name in {*APIS, "home_read_state", "home_set_light"} or name.startswith("app_")
+        if external:
+            display["provider_display"] = True
+        if name in {*APIS, "prepare_assistant_handoff"}:
+            display["content"] = direct_reply(last)
+        elif external or name == shopping.NAME:
+            receipt = json.loads(content)
+            status = receipt.get("status")
+            if name == shopping.NAME and last.get("outcome") == "handoff":
+                display["content"] = "Your Amazon shopping request is ready. Open Assistant on your phone to choose an item and check out."
+            elif name in {"home_read_state", "home_set_light"} and status in {"confirmed", "read"}:
+                value = " ".join(filter(None, (receipt["state"], receipt.get("unit"))))
+                display["content"] = f"Home Assistant reports {receipt['entity']} is {value}."
+            elif name.startswith("app_") and last.get("outcome") == "completed":
+                answer = receipt.get("answer") or receipt.get("message")
+                display["content"] = name[4:].replace("_", " ") + " replied: " + (answer if isinstance(answer, str) else content)
+            elif isinstance(receipt.get("error"), str):
+                display["content"] = receipt["error"]
+            elif status == "declined":
+                display["content"] = "Request declined."
+        return display
+
     def _drive(self, s):
         definitions = self._definitions()
-        from assistant_providers import APIS, directed_call, direct_reply
+        import home_tools
+        import shopping
+        from assistant_providers import APIS, directed_call
         if not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
-            call = directed_call(s["history"][-1]["content"], definitions)
+            text = s["history"][-1]["content"]
+            call = directed_call(text, definitions) or home_tools.directed_call(text, definitions)
+            if not call and shopping.NAME in definitions and not os.getenv("DAYBOOK_OLLAMA_MODEL"):
+                query = shopping.directed_query(text)
+                if query:
+                    call = {"name": shopping.NAME, "arguments": {"query": query}}
             if call:
                 s["history"].append({"role": "assistant", "content": "", "tool_calls": [
                     {"type": "function", "function": call}]})
@@ -369,7 +415,8 @@ class AgentRuntime:
                     continue
                 important = definition.get("requires_approval") is not False
                 mutates = important or definition.get("mutates") is True or name == "task_create"
-                retrieved = any(m["tool_name"] in {"inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
+                retrieved = any(m["tool_name"].startswith("app_") or m["tool_name"] in {
+                    "home_read_state", "inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
                                 for m in self._turn_results(s))
                 if mutates and retrieved:
                     important = True
@@ -387,10 +434,7 @@ class AgentRuntime:
                 continue
             if s["manual"]:
                 last = s["history"][-1]
-                result = direct_reply(last) if last.get("tool_name") in {*APIS, "prepare_assistant_handoff"} else last["content"]
-                display = {"role": "assistant", "content": result}
-                if last.get("tool_name") in APIS and last.get("outcome") == "completed":
-                    display["provider_display"] = True
+                display = self._manual_reply(last)
                 s["history"].append(display)
                 s.update(status="ready", detail="", preauth=None, manual=False)
                 self._save(s)

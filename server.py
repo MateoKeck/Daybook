@@ -390,7 +390,10 @@ class Handler(SimpleHTTPRequestHandler):
             return self.server.queue.workspace()
         if path == "/api/status":
             model = os.getenv("DAYBOOK_OLLAMA_MODEL")
-            return {"connections": connections(), "assistant": {"model": model, "enabled": bool(model)}}
+            from home_tools import configured_entities
+            from extensions import registered_agents
+            return {"connections": connections(), "assistant": {"model": model, "enabled": bool(model)},
+                    "home_entities": configured_entities(), "registered_agents": registered_agents()}
         if path == "/api/actions":
             return {"actions": self.server.queue.recent()}
         if path == "/api/events":
