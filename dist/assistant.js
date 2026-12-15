@@ -308,11 +308,12 @@ window.DaybookExtra = (() => {
     return String(hour).padStart(2,'0')+':'+(m[2]||'00');
   }
   function defersCapture(text) {
-    const request=text.replace(/^(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|reminder)(?: to)?|task|todo|to-do)\s*[: ]\s*/i,'');
+    const prefix=/^(?:please\s+)?(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)/i.exec(text);
+    if(!prefix)return false;
+    const request=text.slice(prefix[0].length).trim();
     const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+(?:(?:this|that|the) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
     if(!hold || hold.index===0)return false;
     const before=request.slice(0,hold.index).trimEnd();
-    if(/[,;.!?]$|\b(?:and|but)$/i.test(before))return true;
     return !/\b(?:to|say|saying|write|writing|words|phrase|called|named)$/i.test(before);
   }
   function fallback(text) {
@@ -343,6 +344,12 @@ window.DaybookExtra = (() => {
     const musicSearch=!/^(?:please )?find\b/i.test(text) || (/\b(?:music|playlist|songs|beats|spotify)\b/i.test(text) && !/\b(?:notes?|documents?|files?|emails?)\b/i.test(text));
     const music=musicRequest && musicSearch && /\b(?:music|playlist|spotify|jazz|lo-fi|lofi|hip hop|rock|pop|classical|instrumental|songs|beats)\b/i.test(text) && text.length<=200 && !/[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b/i.test(text);
     const kitchen=/\b(?:news|headlines|current events|weather)\b/i.test(text) && /^(?:hey jarvis|please |what|catch me up on|brief me on|tell me|give me|read|show me|(?:the |world |us |tech(?:nology)? |business )?(?:news|headlines|weather|current events))/i.test(text);
+    if(defersCapture(text)){
+      if(hasTools()){await sendAgent(text);return;}
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('I’ll leave that unsaved.');render('assistant');return;
+    }
     if(!hasTools() && kitchen && /\b(?:news|headlines|current events)\b/i.test(text)){
       composerText='';
       history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
@@ -411,9 +418,6 @@ window.DaybookExtra = (() => {
       }
       const scope=/\bwork\b/i.test(text)?'Work':'Personal';
       if(['task','reminder'].includes(parsed.intent)) {
-        if(defersCapture(text)){
-          reply('I’ll leave that unsaved.');return;
-        }
         const date=parsed.date||day(), time=parsed.time||'';
         list('tasks').push({id:uid(),title:parsed.title||text,date,scope,done:false,time,kind:parsed.intent});saved();
         reply((parsed.intent==='reminder'?'Reminder':'Task')+' added for '+date+(time?' at '+time:'')+' · '+(parsed.title||text));return;

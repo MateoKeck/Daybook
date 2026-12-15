@@ -458,6 +458,11 @@ class AgentRuntime:
             return
         last_user = next((m for m in reversed(s["history"]) if m["role"]=="user"),None)
         if not s.get("work") and last_user and last_user is s["history"][-1] and not s["queue"]:
+            if request_routing.defers_capture(last_user["content"]):
+                s["history"].append({"role":"assistant","content":"I’ll leave that unsaved."})
+                s.update(status="ready",detail="",preauth=None,manual=False)
+                self._save(s)
+                return
             briefing = kitchen_brief.intent(last_user["content"])
             if briefing:
                 last_user["personal_control"] = True

@@ -358,6 +358,21 @@ test('hosted task capture respects an explicit request to leave it unsaved', asy
   }
 });
 
+test('a connected phone uses the shared conversation for a deferred reminder', async () => {
+  const f=fixture();
+  f.status.assistant={enabled:true};
+  f.render();
+  await f.deliver('ready');
+  const text="Remind me to call the fixture office but don’t save it yet";
+  f.ask(text);
+  await new Promise(setImmediate);
+  const writes=f.requests.filter(r=>r.method==='POST');
+  assert.deepEqual(writes.map(w=>w.route),['/api/agent/turn']);
+  assert.equal(JSON.parse(writes[0].body).text,text);
+  await f.deliver('ready',[{role:'user',content:text},{role:'assistant',content:'I’ll leave that unsaved.'}],null,writes[0]);
+  assert.match(f.pane.innerHTML,/I’ll leave that unsaved/);
+});
+
 test('negative phrases inside the content are saved as reminders and tasks', async () => {
   for(const [text,kind] of [
     ['Remind me to never add sugar to the cake','Reminder'],

@@ -113,6 +113,19 @@ class AgentHTTPTests(unittest.TestCase):
             self.assertEqual(runner.call_count,1)
             self.assertEqual(self.steps,0)
 
+    def test_deferred_capture_from_phone_and_voice_never_calls_a_write_capable_model(self):
+        before=self.api("/api/workspace")[1]["state"]
+        turn="Remind me to call the fixture office but don’t save it yet"
+        status,view=self.api("/api/agent/turn",{"session_id":"main","text":turn})
+        self.assertEqual((status,view["status"],view["pending"]),(200,"ready",None))
+        self.assertIn("unsaved",view["messages"][-1]["content"])
+        voice="Please create a work task to read the fixture notes do not add this task"
+        _,speech=self.api("/api/agent/voice",{"session_id":"main","text":voice,"request_id":"deferred-fixture"})
+        self.assertIn("unsaved",speech["spoken"])
+        self.assertTrue(self.api("/api/agent/voice",{"text":voice,"request_id":"deferred-fixture"})[1]["duplicate"])
+        self.assertEqual(self.api("/api/workspace")[1]["state"],before)
+        self.assertEqual(self.steps,0)
+
     def test_retried_phone_capture_writes_one_task_and_uses_no_model(self):
         body = {"session_id":"main","request_id":"fixture-task-labels",
                 "text":"Add a work task to buy test labels tomorrow"}

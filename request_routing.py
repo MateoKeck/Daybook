@@ -22,6 +22,26 @@ TASK_QUERY = re.compile(
     r"(?: (?:are |were )?(?:due |completed )?(?:today|tomorrow|yesterday|this week|next week))?[?.!]?", re.I)
 
 
+CAPTURE_PREFIX = re.compile(
+    r"^(?:please\s+)?(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?"
+    r"(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)", re.I)
+DEFERRED_END = re.compile(
+    r"(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))"
+    r"(?:\s+(?:(?:this|that|the) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$", re.I)
+
+
+def defers_capture(text):
+    prefix = CAPTURE_PREFIX.match(text)
+    if not prefix:
+        return False
+    title = text[prefix.end():].strip()
+    hold = DEFERRED_END.search(title)
+    if not hold or hold.start()==0:
+        return False
+    before = title[:hold.start()].rstrip()
+    return not re.search(r"\b(?:to|say|saying|write|writing|words|phrase|called|named)$",before,re.I)
+
+
 def capture(text):
     if len(text) > 220 or '\n' in text:
         return None

@@ -56,6 +56,14 @@ class RoutingTests(unittest.TestCase):
                      "Ask Claude to add a task to buy milk"):
             self.assertIsNone(request_routing.capture(text),text)
 
+    def test_capture_restrictions_are_distinct_from_task_content(self):
+        for text in ("Remind me to never add sugar", "Remind me to say don’t save it yet",
+                     "Open the memo called Expense Sheet but do not save it", "Explain task management but don't save it"):
+            self.assertFalse(request_routing.defers_capture(text),text)
+        for text in ("Remind me to call mom don't save it", "Please add a task to buy milk, but don't save it",
+                     "Task: check synthetic labels without saving it", "Create a personal reminder to call Ana; never add this reminder"):
+            self.assertTrue(request_routing.defers_capture(text),text)
+
     def test_fast_question_sends_one_read_only_schema_and_no_previous_turn(self):
         self.runtime.turn("main","Add a task to wrap the synthetic parcel")
         self.messages.extend([
