@@ -5,10 +5,13 @@ from time import time
 KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
-COMPOUND_PREFERENCE = re.compile(
-    r"(?:\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"
+QUOTED_TEXT = re.compile(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''')
+PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
+FOLLOW_UP = re.compile(
+    r"(?P<link>\band\s+then\s+|\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)"
+    r"(?P<prefix>(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?)"
     r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|run|ask|play|save|capture)\s+\S|"
-    r"open\s+(?:my|the)\s+\S|summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+\S|"
+    r"open\s+(?:my|the)\s+\S|(?P<summary>summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\b)|"
     r"(?:read|show)\s+(?:(?:me\s+)?(?:my|the)\s+)?"
     r"(?:(?:latest|recent)\s+)?(?:meeting notes?|social drafts?|granola notes?|tasks|calendar(?!\s+layout\b)|schedule)\b)",
     re.I,
@@ -103,15 +106,25 @@ def save_preference(state,key,value):
     return "I’ll remember your "+key+"."
 
 
+def has_preference_followup(text, preference):
+    """Inspect each unquoted clause without removing any following clauses."""
+    procedure = preference and preference[1].casefold().split()[-1] in PROCEDURE_KEYS
+    for clause in FOLLOW_UP.finditer(QUOTED_TEXT.sub(" quoted ", text)):
+        # A sequence inside an explicitly named procedure can describe a summary step.
+        # Direct requests, including a later action in the same value, still need clarification.
+        if (procedure and clause["summary"] and not clause["prefix"]
+                and clause["link"].strip().casefold() in {"then", "and then"}):
+            continue
+        return True
+    return False
+
+
 def command(state, text):
     clean = text.strip()
     if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I):
-        unquoted = re.sub(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''', " quoted ", clean)
-        preference = SAVE.fullmatch(clean)
-        if preference and re.match(r"(?:draft|write|prepare|review|edit)\b", preference[2], re.I):
-            unquoted = re.sub(r"\bthen\s+summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+[^,;.!?(]+?(?=\s+(?:and|then|also)\b|[,;.!?(]|$)", "", unquoted, flags=re.I)
-        if COMPOUND_PREFERENCE.search(unquoted):
-            return "Please tell me the preference and the other request separately so I can handle both accurately."
+        if has_preference_followup(clean, SAVE.fullmatch(clean)):
+            return ("Please tell me the preference and the other request separately. "
+                    "If the whole phrase is the value you want saved, put it in quotation marks.")
     suggestion = learn(state,clean)
     if suggestion is not None:
         return suggestion

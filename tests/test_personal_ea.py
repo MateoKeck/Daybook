@@ -95,6 +95,30 @@ class PersonalEATests(unittest.TestCase):
         self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal", "editing process":"draft the text then summarize the social draft for LinkedIn"})
         self.model.assert_not_called()
 
+    def test_voice_distinguishes_song_titles_from_procedure_steps(self):
+        self.ask("Remember my favorite song is Write Me a Letter.")
+        for link in ("then", "and then"):
+            with self.subTest(link=link):
+                spoken = self.rt.voice("main", f"Remember my favorite song is write me a letter {link} "
+                                       "summarize meeting note Rehearsal")["spoken"]
+                self.assertIn("separately", spoken)
+                self.assertEqual(self.ask("What is my favorite song?"), "Write Me a Letter")
+
+        steps = "collect feedback and then summarize the meeting note Rehearsal"
+        self.ask("Remember my editing process is " + steps)
+        self.assertEqual(self.ask("What is my editing process?"), steps)
+        for extra in (" and send my notes", " (and please send my notes)", "; book dinner"):
+            self.assertIn("separately", self.ask("Remember my editing process is " + steps + extra))
+            self.assertEqual(self.ask("What is my editing process?"), steps)
+        self.assertIn("separately", self.ask("Remember my editing process is draft "
+                                             "then could you summarize the meeting note Rehearsal"))
+        self.assertIn("separately", self.ask("Forget my editing process then summarize meeting note Rehearsal"))
+        literal = '"Write Me a Letter and Then Summarize Meeting Note Rehearsal"'
+        self.ask("Remember my favorite song is " + literal)
+        self.assertEqual(self.ask("What is my favorite song?"), literal)
+        self.assertIsNone(self.rt.get("main")["pending"])
+        self.model.assert_not_called()
+
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
         self.ask("Remember my focus music is Love Is All.")
         self.assertEqual(self.ask("What is my focus music?"),"Love Is All")
