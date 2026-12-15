@@ -310,7 +310,7 @@ window.DaybookExtra = (() => {
   function defersCapture(text) {
     const prefix=/^(?:please\s+)?(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)/i.exec(text);
     if(!prefix)return false;
-    const request=text.slice(prefix[0].length).trim().replace(/"[^"]*(?:"|$)|“[^”]*(?:”|$)|(?:^|\s)['‘](?!\d).*?(?:['’](?=\s|[.,!?:;]|$)|$)/g,' quoted content ');
+    const request=text.slice(prefix[0].length).trim().replace(/"[^"]*(?:"|$)|“[^”]*(?:”|$)|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)/g,' quoted content ');
     const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+((?:this|that|the|a|an) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
     if(!hold || hold.index===0)return false;
     const before=request.slice(0,hold.index).trimEnd();
