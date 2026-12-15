@@ -62,7 +62,7 @@ class PersonalEATests(unittest.TestCase):
         self.assertIn("remember",self.ask("Remember my presentation style is explain the problem then show the examples"))
         self.assertIn("remember",self.ask("Remember my hobbies are cooking and open water swimming"))
         self.assertIn("remember",self.ask("Remember my layout is explain the problem then show the calendar layout"))
-        self.assertIn("remember",self.ask("Remember my editing workflow is draft the text then summarize the social draft"))
+        self.assertIn("remember",self.ask("Remember my editing workflow is draft the text then summarize the social draft for LinkedIn"))
         for text in (
             "Remember my focus music is jazz and send my notes to Alex",
             "Forget my writing style and then email my notes",
@@ -85,9 +85,9 @@ class PersonalEATests(unittest.TestCase):
             with self.subTest(text=text):
                 answer=self.ask(text)
                 self.assertIn("separately",answer)
-                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft"})
+                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn"})
         self.assertIn("separately",self.rt.voice("main","Remember my city is Paris and then schedule dinner")["spoken"])
-        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft"})
+        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn"})
         self.model.assert_not_called()
 
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
