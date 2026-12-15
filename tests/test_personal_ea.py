@@ -186,8 +186,13 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Remember my favorite movie is Example Movie.")
         self.assertIn("separately", self.ask("Remember my favorite movie is Let Me In next book a table"))
         self.assertEqual(self.ask("What is my favorite movie?"), "Example Movie")
-        for modifier in ("for the fair", "with my family", "for July"):
+        for modifier in ("for the fair", "with my family", "for July", "with her"):
             self.assertIn("separately", self.ask(f"Remember my interests are reading and book collecting {modifier} next book a table"))
+        value = "reading and book collecting with her next book club"
+        self.ask("Remember my interests are " + value)
+        self.assertEqual(self.ask("What are my interests?"), value)
+        for action in ("send my notes", "find my focus music on Spotify", "show my saved preferences"):
+            self.assertIn("separately", self.ask("Remember my interests are reading and book collecting with her next " + action))
         self.model.assert_not_called()
 
     def test_additional_followup_separators_and_unknown_forget(self):

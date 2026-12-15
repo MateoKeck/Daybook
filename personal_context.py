@@ -14,12 +14,10 @@ MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
 COORDINATORS = {"and", "&", "plus"}
 PREFERENCE_NOUN = r"(?:book collecting|text messages?)"
 NOUN_PHRASE = re.compile(rf"{PREFERENCE_NOUN}(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*", re.I)
-# A coordinated noun followed by an unfinished prepositional modifier can
-# take "next" as an adjective. An arbitrary title ending in "In" cannot.
-NOUN_BEFORE_NEXT = re.compile(
-    rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})"
-    r"(?:\s+(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their))?"
-    r"(?:\s+(?:very|immediately))*", re.I)
+NOUN_MODIFIER = re.compile(rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})\b(?:\s+.*)?", re.I)
+# These event names can be mistaken for the imperative “book”. An unknown
+# ambiguous booking phrase still goes through the separate-request check.
+BOOK_EVENT_NAME = re.compile(r"book (?:fairs?|clubs?)(?: meetings?)?[.!?]*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
@@ -129,13 +127,21 @@ def has_preference_followup(text, preference):
     source = preference[2] if preference else text
     # Keep indexes aligned so literal arguments can be read from the original utterance.
     unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
+    candidates = list(CLAUSE_START.finditer(unquoted))
     boundaries = []
-    for clause in CLAUSE_START.finditer(unquoted):
-        if clause["link"].strip().casefold() == "next" and boundaries:
+    for index, clause in enumerate(candidates):
+        if clause["link"].strip().casefold() == "next" and not clause["prefix"] and boundaries:
             previous = boundaries[-1]
-            if (previous["link"].strip().casefold() in COORDINATORS and not previous["prefix"] and
-                    NOUN_BEFORE_NEXT.fullmatch(unquoted[previous.end():clause.start()].strip())):
-                continue
+            before = unquoted[previous.end():clause.start()].strip()
+            if previous["link"].strip().casefold() in COORDINATORS and not previous["prefix"] and NOUN_MODIFIER.fullmatch(before):
+                end = candidates[index + 1].start() if index + 1 < len(candidates) else len(source)
+                after = unquoted[clause.end():end].strip()
+                # Decide from the following phrase as well. “With her” alone
+                # can precede either a book club or an independent instruction.
+                if BOOK_EVENT_NAME.fullmatch(after) or not (
+                        FOLLOW_UP.match(after) or music({}, source[clause.end():end].strip()) or
+                        after.casefold().rstrip(".!?") in LIST_PREFERENCES):
+                    continue
         boundaries.append(clause)
     for index, clause in enumerate(boundaries):
         tail = unquoted[clause.end():]
