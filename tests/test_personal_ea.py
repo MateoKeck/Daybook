@@ -172,7 +172,8 @@ class PersonalEATests(unittest.TestCase):
         for link in ("and", "&", "plus"):
             for noun in ("book collecting", "text messages"):
                 for modifier in ("for next year", "for the next book fair", "for the very next book fair", "for this next book fair",
-                                 "for that next book fair", "at our next book fair"):
+                                 "for that next book fair", "at our next book fair", "for the next book fair in town",
+                                 "with friends and family at the next book fair in town"):
                     value = f"reading {link} {noun} {modifier}"
                     self.ask("Remember my interests are " + value)
                     self.assertEqual(self.ask("What are my interests?"), value)
