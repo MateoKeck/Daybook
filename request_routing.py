@@ -38,7 +38,7 @@ def defers_capture(text):
     # Quoted words belong to the task body. Also protect a cut-off dictated quotation.
     title = re.sub(
         r'"[^"]*(?:"|$)|“[^”]*(?:”|$)|'
-        r"(?:^|\s)['‘].*?(?:['’](?=\s|[.,!?:;]|$)|$)", " quoted content ", title)
+        r"(?:^|\s)['‘](?!\d).*?(?:['’](?=\s|[.,!?:;]|$)|$)", " quoted content ", title)
     hold = DEFERRED_END.search(title)
     if not hold or hold.start()==0:
         return False
@@ -47,7 +47,7 @@ def defers_capture(text):
         return True
     if not hold["target"] and not hold[0].lower().startswith("without "):
         return False
-    clause = re.split(r"[,;.!?]|\b(?:but|and)\b",before,flags=re.I)[-1]
+    clause = re.split(r"[,;!?]|\.(?=\s|$)|\b(?:but|and)\b",before,flags=re.I)[-1]
     return not re.search(r"\b(?:why|whether|how|if)\b|\b(?:to|say|saying|write|writing|words|phrase|called|named)$",clause,re.I)
 
 

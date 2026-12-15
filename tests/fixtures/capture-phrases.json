@@ -6,7 +6,9 @@
     "Remind me to ask why edits fail, but don't save it",
     "Please add a task to verify the label; never record a task for now",
     "Remind me to check \"the memo\" without saving it",
-    "Remind me to call the office, don't save"
+    "Remind me to call the office, don't save",
+    "Remind me to review '90s invoices, but don't save it",
+    "Add a task to investigate why v2.0 edits fail but don't save it"
   ],
   "capture": [
     "Remind me to never add sugar to the cake",
@@ -19,6 +21,8 @@
     "Remind me to read the memo called don’t save it",
     "Add a task to say do not create a reminder yet",
     "Remind me to tell Alex 'don’t save it yet'",
-    "Add a task to investigate whether recent edits don't save it"
+    "Add a task to investigate whether recent edits don't save it",
+    "Add a task to investigate why v2.0 edits don't save it",
+    "Add a task to investigate why example.com edits don’t save it"
   ]
 }
