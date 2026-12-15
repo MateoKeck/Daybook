@@ -5,7 +5,7 @@ from time import time
 KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
-QUOTED_TEXT = re.compile(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''')
+QUOTED_TEXT = re.compile(r'''(?<!\S)"[^"]*"|“[^”]*”|(?<!\S)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''')
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+then\s+|\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)"
@@ -110,14 +110,16 @@ def save_preference(state,key,value):
 def has_preference_followup(text, preference):
     """Inspect each unquoted clause without removing any following clauses."""
     procedure = preference and preference[1].casefold().split()[-1] in PROCEDURE_KEYS
-    unquoted = QUOTED_TEXT.sub(" quoted ", preference[2] if preference else text)
+    source = preference[2] if preference else text
+    # Keep indexes aligned so literal arguments can be read from the original utterance.
+    unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
     boundaries = list(CLAUSE_START.finditer(unquoted))
     for index, clause in enumerate(boundaries):
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
-        phrase = unquoted[clause.end():end].strip().rstrip(".!?")
+        phrase = source[clause.end():end].strip()
         # Reuse the standalone playback grammar, including its exclusions for document searches.
-        if music({}, phrase) or (phrase != tail and music({}, tail)):
+        if music({}, phrase) or (end != len(source) and music({}, source[clause.end():])):
             return True
         action = FOLLOW_UP.match(tail)
         if not action:
@@ -125,7 +127,7 @@ def has_preference_followup(text, preference):
         # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
-        if link == "and" and not clause["prefix"] and phrase.casefold() == "book collecting":
+        if link == "and" and not clause["prefix"] and re.match(r"book collecting\b", phrase, re.I):
             continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.
