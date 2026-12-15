@@ -6,7 +6,7 @@ KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 COMPOUND_PREFERENCE = re.compile(
-    r"(?:and\s+|[,;]\s*|\n\s*)(?:then\s+)?(?:please\s+)?"
+    r"(?:\b(?:and|then)\s+|[,;]\s*|\n\s*)(?:then\s+)?(?:please\s+)?"
     r"(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|open|run|ask|play|save|capture|read|show)\s+\S",
     re.I,
 )

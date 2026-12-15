@@ -65,6 +65,7 @@ class PersonalEATests(unittest.TestCase):
             "Remember my city is Seattle; book a dinner reservation",
             "Remember my focus music is jazz and play my focus music on Spotify",
             "Remember my focus music is jazz, then play my focus music on Spotify",
+            "Remember my focus music is jazz then play my focus music on Spotify",
             "Remember my city is Seattle and show my meeting notes",
             'Remember my favorite quote is "Hello, send my love to Alex.", then play jazz',
             'Remember my monitor size is 27" and send my notes to Alex',
