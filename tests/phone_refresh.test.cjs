@@ -342,13 +342,20 @@ test('phone routes an explicitly named Mac shortcut when the local model is off'
 });
 
 test('hosted task capture respects an explicit request to leave it unsaved', async () => {
-  const f=fixture();
-  f.status.backend=false;
-  f.ask('Add a task to buy milk but do not save it yet');
-  await new Promise(setImmediate);
-  f.render();
-  assert.match(f.pane.innerHTML,/I’ll leave that unsaved/);
-  assert.doesNotMatch(f.pane.innerHTML,/Task added/);
+  for(const text of [
+    'Add a task to buy milk but do not save it yet',
+    "Remind me to call mom don't save it",
+    'Add a task to call the fixture office do not add this task',
+    'Remind me to call Ana, but do not save it.'
+  ]){
+    const f=fixture();
+    f.status.backend=false;
+    f.ask(text);
+    await new Promise(setImmediate);
+    f.render();
+    assert.match(f.pane.innerHTML,/I’ll leave that unsaved/,text);
+    assert.doesNotMatch(f.pane.innerHTML,/(?:Task|Reminder) added/);
+  }
 });
 
 test('negative phrases inside the content are saved as reminders and tasks', async () => {

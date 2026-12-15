@@ -313,7 +313,7 @@ window.DaybookExtra = (() => {
     if(!hold || hold.index===0)return false;
     const before=request.slice(0,hold.index).trimEnd();
     if(/[,;.!?]$|\b(?:and|but)$/i.test(before))return true;
-    return /\bit (?:just )?yet\b/i.test(hold[0]) && !/\b(?:to|say|write|words|phrase)$/i.test(before);
+    return !/\b(?:to|say|saying|write|writing|words|phrase|called|named)$/i.test(before);
   }
   function fallback(text) {
     const tests=[['payment',/^(pay|buy|purchase|spend|order)\b/i],['message',/^(send|message|email|text|reply)\b/i],['reservation',/^(reserve|book|make a reservation)\b/i],['calendar',/^(schedule|add an? event|block time|create an? event)\b/i],['reminder',/^remind me(?: to)?\s+/i],['task',/^(?:add (?:a )?(?:task|to-do)|task|to-do|todo|remember to)\s*[: ]\s*/i]];
