@@ -61,6 +61,25 @@ class AgentHTTPTests(unittest.TestCase):
         res = con.getresponse()
         return res.status, json.loads(res.read())
 
+    def test_share_api_retries_busy_capture_and_private_details(self):
+        import followthrough
+        body = {"instruction":"Summarize the example.","text":"Synthetic concert at six.","request_id":"http-share-fixture"}
+        self.assertEqual(self.api("/api/agent/share",body,"https://unrelated.invalid")[0],403)
+        status,receipt=self.api("/api/agent/share",body)
+        self.assertEqual((status,receipt["accepted"]),(200,True))
+        self.assertTrue(self.api("/api/agent/share",body)[1]["duplicate"])
+        self.assertEqual(self.api("/api/agent/share",dict(body,text="Different selection"))[0],400)
+        self.assertEqual(self.api("/api/agent/share",dict(body,preauthorization={}))[0],400)
+        url="/api/agent/item?id="+receipt["id"]
+        self.assertEqual(self.api(url)[1]["source"]["text"],body["text"])
+        self.assertEqual(self.api(url+"&session_id=other")[0],404)
+        with patch.dict(os.environ,{"DAYBOOK_OLLAMA_MODEL":""}):
+            followthrough.tick(self.http.agent)
+        _,view=self.api("/api/agent")
+        item=view["follow_items"][0]
+        self.assertEqual(item["status"],"attention")
+        self.assertEqual(self.api("/api/agent/follow",{"action":"close","id":item["id"],"revision":item["revision"]})[1]["follow_items"],[])
+
     def test_siri_to_phone_assistant_handoff_without_model(self):
         body = {"session_id": "main", "request_id": "synthetic-muse", "text": "Ask Muse to compare two menus"}
         code, first = self.api("/api/agent/voice", body)

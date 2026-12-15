@@ -19,6 +19,28 @@ def response(status, spoken, *, accepted=False):
 
 def action_details(pending):
     name, args = pending["name"], pending["arguments"]
+    if name in {"goal_watch_reply", "goal_check_in", "goal_finish"}:
+        fields = {"goal_watch_reply":{"goal","sender","subject"}, "goal_check_in":{"goal","when"}, "goal_finish":{"goal"}}
+        if set(args) != fields[name] or not all(isinstance(v,str) and v.strip() and v.isprintable() for v in args.values()):
+            return None
+        detail = f"For the goal: {args['goal']}. "
+        if name == "goal_watch_reply":
+            if not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", args["sender"]):
+                return None
+            sender = args["sender"].translate(str.maketrans({"@":" at ", ".":" dot ", "+":" plus ", "-":" dash ", "_":" underscore "}))
+            detail += f"Watch new mail in your configured inbox from {sender} with subject containing: {args['subject']}. Resume on the first match."
+        elif name == "goal_check_in":
+            try:
+                stamp = datetime.fromisoformat(args["when"])
+                if stamp.tzinfo is None or stamp.microsecond:
+                    return None
+            except ValueError:
+                return None
+            detail += "Check in once on " + stamp.strftime("%A, %B %d, %Y at %I:%M:%S %p, UTC offset %z") + "."
+        else:
+            detail += "Close this goal and stop its check-in and email watch."
+        return detail if len(detail) <= 500 else None
+
     if name == "home_set_light" and set(args) == {"hub", "entity", "state"}:
         if (args["state"] in {"on", "off"} and isinstance(args["hub"], str) and args["hub"].isprintable()
                 and isinstance(args["entity"], str) and re.fullmatch(r"light\.[a-z0-9_]{1,100}", args["entity"])):
