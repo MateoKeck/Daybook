@@ -310,11 +310,14 @@ window.DaybookExtra = (() => {
   function defersCapture(text) {
     const prefix=/^(?:please\s+)?(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)/i.exec(text);
     if(!prefix)return false;
-    const request=text.slice(prefix[0].length).trim();
-    const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+(?:(?:this|that|the) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
+    const request=text.slice(prefix[0].length).trim().replace(/"[^"]*(?:"|$)|“[^”]*(?:”|$)|(?:^|\s)['‘].*?(?:['’](?=\s|[.,!?:;]|$)|$)/g,' quoted content ');
+    const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+((?:this|that|the|a|an) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
     if(!hold || hold.index===0)return false;
     const before=request.slice(0,hold.index).trimEnd();
-    return !/\b(?:to|say|saying|write|writing|words|phrase|called|named)$/i.test(before);
+    if(/[,;.!?]$|\b(?:but|and)$/i.test(before))return true;
+    if(!hold[1] && !/^without\s/i.test(hold[0]))return false;
+    const clause=before.split(/[,;.!?]|\b(?:but|and)\b/i).pop();
+    return !/\b(?:why|whether|how|if)\b|\b(?:to|say|saying|write|writing|words|phrase|called|named)$/i.test(clause);
   }
   function fallback(text) {
     const tests=[['payment',/^(pay|buy|purchase|spend|order)\b/i],['message',/^(send|message|email|text|reply)\b/i],['reservation',/^(reserve|book|make a reservation)\b/i],['calendar',/^(schedule|add an? event|block time|create an? event)\b/i],['reminder',/^remind me(?: to)?\s+/i],['task',/^(?:add (?:a )?(?:task|to-do)|task|to-do|todo|remember to)\s*[: ]\s*/i]];

@@ -64,6 +64,13 @@ class RoutingTests(unittest.TestCase):
                      "Task: check synthetic labels without saving it", "Create a personal reminder to call Ana; never add this reminder"):
             self.assertTrue(request_routing.defers_capture(text),text)
 
+    def test_spoken_capture_examples_match_browser_behavior(self):
+        fixture=Path(__file__).with_name("fixtures")/"capture-phrases.json"
+        for intent,phrases in json.loads(fixture.read_text()).items():
+            for phrase in phrases:
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(request_routing.defers_capture(phrase),intent=="defer")
+
     def test_fast_question_sends_one_read_only_schema_and_no_previous_turn(self):
         self.runtime.turn("main","Add a task to wrap the synthetic parcel")
         self.messages.extend([

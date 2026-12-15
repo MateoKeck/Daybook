@@ -389,6 +389,21 @@ test('negative phrases inside the content are saved as reminders and tasks', asy
   }
 });
 
+test('hosted capture uses the same spoken examples as the Mac and Watch', async () => {
+  const corpus=JSON.parse(readFileSync(join(__dirname,'fixtures','capture-phrases.json'),'utf8'));
+  for(const [intent,phrases] of Object.entries(corpus)){
+    for(const text of phrases){
+      const f=fixture();
+      f.status.backend=false;
+      f.ask(text);
+      await new Promise(setImmediate);
+      f.render();
+      assert.equal(f.pane.innerHTML.includes('I’ll leave that unsaved'),intent==='defer',text);
+      if(intent==='capture')assert.match(f.pane.innerHTML,/(?:Task|Reminder) added for/,text);
+    }
+  }
+});
+
 test('each requested news section retains its links on the phone', async () => {
   const f=fixture();
   f.render();

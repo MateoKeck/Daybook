@@ -1,0 +1,24 @@
+{
+  "defer": [
+    "Remind me to call the fixture office, but don't create a reminder yet",
+    "Add a task to buy labels but don't save it",
+    "Remind me to call Alex don't save it",
+    "Remind me to ask why edits fail, but don't save it",
+    "Please add a task to verify the label; never record a task for now",
+    "Remind me to check \"the memo\" without saving it",
+    "Remind me to call the office, don't save"
+  ],
+  "capture": [
+    "Remind me to never add sugar to the cake",
+    "Add a task to investigate why edits don't save",
+    "Remind me to ask Alex why the editor doesn't save",
+    "Add a task to investigate why edits don't save it",
+    "Remind me to tell Alex \"don't save it yet\" tomorrow",
+    "Remind me to read “don't save it yet”",
+    "Remind me to tell Alex “don't save it yet",
+    "Remind me to read the memo called don’t save it",
+    "Add a task to say do not create a reminder yet",
+    "Remind me to tell Alex 'don’t save it yet'",
+    "Add a task to investigate whether recent edits don't save it"
+  ]
+}

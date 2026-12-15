@@ -27,7 +27,7 @@ CAPTURE_PREFIX = re.compile(
     r"(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)", re.I)
 DEFERRED_END = re.compile(
     r"(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))"
-    r"(?:\s+(?:(?:this|that|the) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$", re.I)
+    r"(?:\s+(?P<target>(?:this|that|the|a|an) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$", re.I)
 
 
 def defers_capture(text):
@@ -35,11 +35,20 @@ def defers_capture(text):
     if not prefix:
         return False
     title = text[prefix.end():].strip()
+    # Quoted words belong to the task body. Also protect a cut-off dictated quotation.
+    title = re.sub(
+        r'"[^"]*(?:"|$)|“[^”]*(?:”|$)|'
+        r"(?:^|\s)['‘].*?(?:['’](?=\s|[.,!?:;]|$)|$)", " quoted content ", title)
     hold = DEFERRED_END.search(title)
     if not hold or hold.start()==0:
         return False
     before = title[:hold.start()].rstrip()
-    return not re.search(r"\b(?:to|say|saying|write|writing|words|phrase|called|named)$",before,re.I)
+    if re.search(r"[,;.!?]$|\b(?:but|and)$",before,re.I):
+        return True
+    if not hold["target"] and not hold[0].lower().startswith("without "):
+        return False
+    clause = re.split(r"[,;.!?]|\b(?:but|and)\b",before,flags=re.I)[-1]
+    return not re.search(r"\b(?:why|whether|how|if)\b|\b(?:to|say|saying|write|writing|words|phrase|called|named)$",clause,re.I)
 
 
 def capture(text):
