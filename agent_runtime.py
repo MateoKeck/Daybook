@@ -370,7 +370,7 @@ class AgentRuntime:
                 continue
             message = {k: v for k, v in item.items() if k not in {
                 "outcome", "voice_id", "received_at", "work_id", "follow_reason", "owner_input",
-                "routine_invocation", "routine_start", "routine_question_start"}}
+                "routine_invocation", "routine_start", "routine_question_start", "routine_reply_new"}}
             if message["role"] == "tool":
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
                                            "execution_status": item.get("outcome", "reported")})
@@ -549,8 +549,14 @@ class AgentRuntime:
                     {"type": "function", "function": call}]})
                 s.update(queue=[call], manual=True)
                 self._save(s)
-            elif not s.get("work") and routines.continue_reply(s["history"], self.model):
-                routine = last_user["routine_invocation"]
+            elif not s.get("work"):
+                continuation = routines.continue_reply(s["history"], self.model)
+                if continuation is None:
+                    s.update(status="model_error", detail="Your reply is saved. Choose Resume to continue after checking Ollama.")
+                    self._save(s)
+                    return
+                if continuation:
+                    routine = last_user["routine_invocation"]
         request_text = last_user["content"] if last_user else ""
         if routine:
             request_text += "\n" + routine["steps"] + "\n" + routine["subject"]

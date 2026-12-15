@@ -61,12 +61,12 @@ def offer(state, name, steps):
 
 
 def continue_reply(history, model):
-    """Restore a routine only for an answer to its immediately preceding clarification."""
+    """True for a continuation, False for a new turn, None when routing needs a retry."""
     if len(history) < 3:
         return False
     question, reply = history[-2:]
     start = question.get("routine_question_start")
-    if start is None or not reply.get("owner_input"):
+    if start is None or not reply.get("owner_input") or reply.get("routine_reply_new"):
         return False
     if not re.match(r"for (?:this|the) routine\b", reply["content"], re.I):
         # One local, tool-free intent check. Neither the stored recipe nor its sources are needed.
@@ -78,10 +78,15 @@ def continue_reply(history, model):
         try:
             choice = model(messages, [])
         except Exception:
+            return None
+        if not isinstance(choice, dict) or choice.get("tool_calls"):
+            return None
+        intent = str(choice.get("content", "")).strip().upper()
+        if intent == "NEW":
+            reply["routine_reply_new"] = True
             return False
-        if (not isinstance(choice, dict) or choice.get("tool_calls")
-                or str(choice.get("content", "")).strip().upper() != "ANSWER"):
-            return False
+        if intent != "ANSWER":
+            return None
     reply["routine_invocation"] = history[start]["routine_invocation"]
     reply["routine_start"] = start
     return True

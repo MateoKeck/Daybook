@@ -152,3 +152,18 @@ class RoutineTests(unittest.TestCase):
         self.assertNotEqual(replacement["request_id"], first["request_id"])
         self.assertIn("list commitments.", self.ask("Show my morning routine"))
         self.model.assert_not_called()
+
+    def test_routing_failure_preserves_the_question_for_resume(self):
+        self.ask("Teach my prep routine to pick two questions.")
+        self.ask("Save this routine")
+        self.model.side_effect = [answer("Which meeting?"), TimeoutError(), answer("unexpected"),
+                                  answer("ANSWER"), answer("Here are two questions.")]
+        self.ask("Run my prep routine")
+        self.assertEqual(self.rt.turn("main", "The Beta review")["status"], "model_error")
+        fresh = AgentRuntime(self.db, model=self.model, registry=self.registry)
+        self.assertEqual(fresh.resume("main")["status"], "model_error")
+        self.assertEqual(fresh.resume("main")["status"], "ready")
+        inputs = self.model.call_args.args[0]
+        self.assertIn("The Beta review", str(inputs))
+        self.assertIn("pick two questions.", inputs[-1]["content"])
+        self.assertFalse(self.registry.calls)
