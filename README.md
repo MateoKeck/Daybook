@@ -14,7 +14,7 @@ cd Daybook
 python3 server.py
 ```
 
-Open **http://localhost:8765**. The initial Today screen contains sample data. Choose **Remove samples**, then **Add new** to start your own day. The daily view combines your calendar, tasks, reminders and forecast. Weather defaults to San Francisco and can use the browser's location.
+Open **http://localhost:8765**. The initial Today screen contains sample data. Choose **Remove samples**, then **Add new** to start your own day. Today shows the next timed meeting, the first outstanding task due, the forecast and a microphone for the shared Assistant. Tap a meeting to try a [spoken time correction](PHONE.md#try-a-meeting-move). Weather defaults to San Francisco and can use the browser's location.
 
 **For open-ended conversation on your Mac**, open [Ollama](https://ollama.com/) and install a tool-capable local model. These commands use Qwen3 4B Instruct.
 
@@ -70,6 +70,9 @@ The Python HTTP server serves a buildless HTML/JS frontend. The assistant runtim
 
 ```sh
 python3 -m unittest discover -s tests -v
+node --test tests/*.test.cjs
 ```
+
+The optional phone-sized browser rehearsal uses Playwright with Chromium. Install Playwright and its Chromium browser, or set `DAYBOOK_TEST_CHROMIUM` to an installed Chromium executable. The rehearsal supplies synthetic events, speech transcripts and provider responses.
 
 Tests exercise workflows with temporary files, simulated model replies and provider fixtures. Live provider tests require your accounts and devices. Licensed under [Apache 2.0](LICENSE).

@@ -22,6 +22,10 @@ Your computer runs the calendar connections, action queue, and shared workspace.
 
 4. On your phone, open the exact HTTPS address in the Serve output. On iPhone, use Safari’s Share menu and **Add to Home Screen**, enable **Open as Web App** if prompted, and tap **Add**. Launch Daybook from the new icon to open Assistant. On Android, use the browser’s install or home-screen option.
 
+### Try a meeting move
+
+From Assistant, tap **View Today**. Tap the next timed meeting, or open **Calendar** and choose one. Say “Move this to two” using **Dictate**, then say “Actually, two-thirty.” You can also type each phrase and tap **Preview move**. Check the date, both time ranges, calendar and guest list, then tap **Confirm move**. Leaving the draft keeps the original time. Local sample meetings work without an account or model. If browser speech recognition is unavailable, use keyboard dictation. Use **Edit event details** for another date.
+
 The same instance also works at `http://localhost:8765` on your computer. Credentials remain on the computer. Daybook accepts remote requests from the configured Tailscale login. Anyone with access to your unlocked devices or local OS account can use your workspace, so use the computer and phone as personal devices.
 
 ## Troubleshooting

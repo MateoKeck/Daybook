@@ -1,0 +1,62 @@
+/* The daily glance and its focused calendar approval share the same palette. */
+.home-screen, .meeting-screen {
+  --night: #0b1016; --panel: #141b23; --edge: #33404b;
+  --ice: #a6e4f7; --light: #f2f5f8; --quiet: #b3bec7; --amber: #ffd086;
+}
+.home-screen .shell, .meeting-screen .shell {background: var(--night)}
+:is(.home-screen,.meeting-screen) #topbar {background:var(--night);border-color:var(--edge)}
+:is(.home-screen,.meeting-screen) #crumb, :is(.home-screen,.meeting-screen) #crumb strong {color:var(--quiet)}
+:is(.home-screen,.meeting-screen) #topbar button {background:var(--panel);color:var(--light);border-color:var(--edge);min-height:44px;min-width:44px}
+:is(.home-screen,.meeting-screen) #topbar kbd {background:var(--edge)}
+.today-home,.meeting-view {max-width:42rem;margin:0 auto;color:var(--light);padding:clamp(.3rem,2vh,2rem) 0 max(1rem,env(safe-area-inset-bottom))}
+.home-heading,.home-glance header,.home-samples,.next-meeting,.home-weather,.meeting-tools {display:flex;align-items:center;justify-content:space-between;gap:.7rem}
+.today-home h1,.meeting-view h1 {font:650 clamp(2.1rem,5vw,3.4rem)/1.07 Inter,system-ui,sans-serif;letter-spacing:-.05em}
+.home-date,.home-samples,.next-meeting small,.home-empty,.meeting-view .hint {color:var(--quiet);font-size:.92rem}
+.home-date {margin:0 0 .55rem}
+.home-add,.home-glance header button,.home-weather button,.type-request,.home-samples button,.meeting-link {color:var(--ice);min-height:44px}
+.home-add {width:44px;border:1px solid var(--edge);background:var(--panel);border-radius:50%}
+.home-weather {justify-content:flex-start;flex-wrap:wrap;margin:.75rem 0 1rem;color:var(--quiet)}
+.home-weather .weathericon {background:none;color:var(--amber);width:auto}
+.home-weather small {font-size:.72rem}
+.home-weather .loc {margin-left:auto}
+.home-samples {border-top:1px solid var(--edge);justify-content:flex-start;font-size:.8rem}
+.home-glance {display:grid;gap:1.1rem}
+.home-glance h2 {font:600 1.15rem/1.3 Inter,system-ui,sans-serif;letter-spacing:-.025em}
+.home-glance header button,.home-samples button,.home-weather button,.type-request,.meeting-link {font-size:.86rem;text-decoration:underline;text-underline-offset:.23em}
+.next-meeting,.home-glance .row,.home-empty {width:100%;border:1px solid var(--edge);background:var(--panel);border-radius:14px;padding:1rem;text-align:left}
+.next-meeting {color:var(--light)}
+.next-meeting b,.next-meeting small {display:block;overflow-wrap:anywhere}
+.home-glance .details small {color:var(--quiet)}
+.home-glance .taskname:hover {color:var(--ice);background:none}
+.home-glance .check {background:transparent;border-color:var(--quiet);position:relative}
+.home-glance .check::after {content:"";position:absolute;inset:-11px}
+.home-glance .tag {background:#293941;color:var(--light)}
+.home-voice {display:grid;justify-items:center;margin-top:clamp(1.8rem,5vh,3.5rem)}
+.talk {display:grid;justify-items:center;gap:.9rem;color:var(--ice)}
+.voice-ring {display:grid;place-items:center;width:84px;height:84px;border-radius:50%;border:1px solid var(--ice);outline:1px solid #416471;outline-offset:5px;background:#152630;box-shadow:0 0 22px #75cfe228}
+.voice-ring .i {width:31px;height:31px}
+.talk strong {font-size:1rem;color:var(--light)} .type-request {color:var(--quiet)}
+.meeting-view h1 {font-size:clamp(1.8rem,4.5vw,2.8rem);overflow-wrap:anywhere}
+.meeting-view .hint {margin:.65rem 0}
+.move-card {padding:1rem 1.2rem;border:1px solid var(--edge);border-radius:16px;background:var(--panel);margin:1.2rem 0}
+.move-card dl {display:grid;grid-template-columns:max-content 1fr;gap:.6rem 1rem;margin:.4rem 0}
+.move-card dt {color:var(--quiet)} .move-card dd {margin:0;overflow-wrap:anywhere}
+.move-confirm,.meeting-tools button,.meeting-view .dbx-btn {border-radius:10px;min-height:44px;padding:.65rem 1rem}
+.meeting-view .dbx-btn.move-confirm {width:100%;background:var(--amber);color:#282016;font-weight:650}
+.meeting-view .dbx-field textarea,.meeting-view .dbx-btn,.meeting-tools button {background:var(--panel);border:1px solid var(--edge);color:var(--light)}
+.meeting-view .dbx-field textarea {min-height:3.4rem}
+.meeting-view .dbx-compose {margin:1.2rem 0}
+.meeting-view [role=status] {color:var(--amber)}
+.meeting-view .dbx-btn[aria-pressed=true],.dbx-btn[data-x=dictate][aria-pressed=true] {outline:2px solid #53acbf;outline-offset:2px}
+@media (max-width:760px) {
+  :is(.home-screen,.meeting-screen) #content {padding:1.4rem clamp(1rem,5vw,1.6rem) 1rem}
+  .home-weather {font-size:.85rem}.home-weather .loc {font-size:.78rem}
+}
+
+.day-link {margin:0 0 1rem}
+
+#crumb .daybook-wordmark {font-size:1.15rem;font-weight:650;letter-spacing:-.04em;color:var(--light)}
+@media (prefers-reduced-motion:no-preference) {
+  .dbx-btn[data-x=dictate][aria-pressed=true] {animation:voice-listening 1.6s ease-in-out infinite alternate}
+  @keyframes voice-listening {from {box-shadow:0 0 0 1px #72cee73b} to {box-shadow:0 0 0 6px #72cee714}}
+}

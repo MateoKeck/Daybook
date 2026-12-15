@@ -77,7 +77,11 @@ def validate_args(args, schema):
     if not isinstance(args, dict) or len(pack(args).encode()) > 16000:
         raise ValueError("Provide tool arguments as a small JSON object.")
     props = schema.get("properties", {})
-    missing = [key for key in schema.get("required", []) if key not in args]
+    required = list(schema.get("required", []))
+    conditions = schema.get("if", {}).get("properties", {})
+    if conditions and all("const" in spec and args.get(key) == spec["const"] for key, spec in conditions.items()):
+        required.extend(schema.get("then", {}).get("required", []))
+    missing = [key for key in required if key not in args]
     if missing:
         lines = ["Missing required tool inputs: " + ", ".join(missing) + "."]
         for key in missing:

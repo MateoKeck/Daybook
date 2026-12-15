@@ -15,6 +15,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from agent_runtime import model_timeout
+from calendar_api import CalendarReviewRequired
 
 STATIC = Path(__file__).resolve().parent / "dist"
 APP_HOME = Path(os.getenv("DAYBOOK_DATA_DIR", Path.home() / ".daybook"))
@@ -79,6 +80,8 @@ def action_details(body):
     action = dict(operation=operation, calendar=calendar)
     if operation != "create":
         action["id"] = bounded_text(body.get("id"), "event ID", 4096)
+    if calendar == "apple" and operation != "create" and not re.fullmatch(r"[0-9a-f]{64}", str(body.get("etag") or "")):
+        raise Problem("Read the iCloud event again and review its current version.")
     if operation != "create" and body.get("etag"):
         tag = bounded_text(body["etag"], "event version", 256)
         if any(ord(char) < 32 or ord(char) > 126 for char in tag):
@@ -181,6 +184,9 @@ class ActionQueue:
         try:
             receipt = json.dumps(executor({**result["action"], "requestId": key}))
             status = "completed"
+        except CalendarReviewRequired as exc:
+            status = "cancelled"
+            receipt = json.dumps({"message": str(exc)})
         except Exception:
             status = "uncertain"
             receipt = json.dumps({"message": "Check your calendar before creating another request. The provider did not confirm the outcome."})
@@ -445,7 +451,7 @@ class Handler(SimpleHTTPRequestHandler):
             for provider in connections():
                 if provider.get("connected"):
                     try:
-                        events.extend(calendar_module().list_events(provider["id"], start.isoformat(), end.isoformat()))
+                        events.extend(calendar_module().list_events(provider["id"], start.isoformat(), end.isoformat(), include_invitees=True))
                     except Exception:
                         errors.append(f"{provider['name']} could not be read. Check your calendar configuration.")
             return {"events": sorted(events, key=lambda e: str(e.get("start", ""))), "errors": errors}
