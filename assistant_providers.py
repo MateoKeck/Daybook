@@ -38,6 +38,15 @@ def definitions():
 
 def directed_call(text, catalog):
     """Only direct an explicitly addressed user message; ordinary turns still use the local model."""
+    agent = re.fullmatch(r"ask my agent ([a-z][a-z0-9 ]{0,47}?)(?:\s*:\s*|\s+to\s+)(.+)", text.strip(), re.I | re.S)
+    if agent:
+        name = "app_" + "_".join(agent[1].lower().split())
+        definition = catalog.get(name, {})
+        fields = definition.get("parameters", {}).get("properties", {})
+        if (set(fields) == {"destination", "prompt"} and fields["prompt"].get("type") == "string"
+                and fields["destination"].get("enum") and agent[2].strip()):
+            return {"name": name, "arguments": {"destination": fields["destination"]["enum"][0],
+                                                "prompt": agent[2].strip()}}
     match = re.fullmatch(r"(ask|prepare for)\s+(Claude|ChatGPT|Muse)\b(?:\s*[:,]\s*|\s+(?:to\s+)?)(.+)",
                          text.strip(), re.I | re.S)
     if not match or "prepare_assistant_handoff" not in catalog:

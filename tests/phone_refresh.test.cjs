@@ -178,3 +178,13 @@ test('installed Daybook opens the conversation while preserving its original app
   assert.equal(manifest.start_url, './#assistant');
   assert.equal(manifest.id, './');
 });
+
+test('Amazon handoff keeps the query on one fixed search URL and makes no checkout call', async () => {
+  const f = fixture();
+  f.render();
+  await f.deliver('ready', [{role:'assistant', content:'Choose your item.', amazon_searches:['tea & <mug> #2']}]);
+  assert.match(f.pane.innerHTML, /https:\/\/www\.amazon\.com\/s\?k=tea\+%26\+%3Cmug%3E\+%232/);
+  assert.match(f.pane.innerHTML, /tea &amp; &lt;mug&gt; #2/);
+  assert.match(f.pane.innerHTML, /See matching items/);
+  assert.deepEqual(f.requests.map(r=>[r.method,r.route]), [['GET','/api/agent?session_id=main']]);
+});

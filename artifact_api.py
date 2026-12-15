@@ -68,6 +68,7 @@ def messages(history):
     pending = []
     searches = []
     handoffs = []
+    products = []
 
     def attach(item):
         if pending:
@@ -76,20 +77,33 @@ def messages(history):
         if searches:
             item["restaurant_searches"] = searches.copy()
             searches.clear()
+        if products:
+            item["amazon_searches"] = products.copy()
+            products.clear()
         if handoffs:
             item["assistant_handoffs"] = handoffs.copy()
             handoffs.clear()
         return item
 
     def remaining():
-        if pending or searches or handoffs:
+        if pending or searches or handoffs or products:
             summary = "Your files are ready." if pending else (
-                "Your restaurant search is ready." if searches else "Your assistant request is ready.")
+                "Your restaurant search is ready." if searches else
+                "Your Amazon search is ready." if products else "Your assistant request is ready.")
             visible.append(attach({"role": "assistant", "content": summary}))
 
     for index, message in enumerate(history):
         role = message["role"]
         if role == "tool":
+            if message.get("tool_name") == "prepare_amazon_search" and message.get("outcome") == "handoff":
+                try:
+                    data = json.loads(message["content"])
+                except (KeyError, TypeError, ValueError):
+                    data = None
+                if isinstance(data, dict) and data.get("status") == "handoff":
+                    query = data.get("query")
+                    if isinstance(query, str) and 0 < len(query) <= 300 and query.isprintable() and query not in products:
+                        products.append(query)
             if message.get("tool_name") == "prepare_assistant_handoff" and message.get("outcome") == "handoff":
                 from assistant_providers import DESTINATIONS
                 try:

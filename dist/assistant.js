@@ -106,6 +106,20 @@ window.DaybookExtra = (() => {
       const url=part.replace(/[).,;]+$/,'');return '<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer">'+html(url)+'</a>'+html(part.slice(url.length));
     }).join('');
   }
+  function amazonQuery(text) {
+    if (/\bthen\b|[;\n]/i.test(text)) return '';
+    const match=text.match(/^(?:search amazon for (.+)|(?:find|buy|order) (.+?) (?:on|from) amazon)[.!?]?$/i);
+    const query=(match?.[1]||match?.[2]||'').trim().replace(/[.!?]+$/, '').trim();
+    return query.length<=300 && !/[\x00-\x1f\x7f]/.test(query) ? query : '';
+  }
+  function amazonCards(message) {
+    if (!Array.isArray(message.amazon_searches)) return '';
+    return message.amazon_searches.filter(q=>typeof q==='string' && q.trim() && q.length<=300).map(q=>{
+      const url=new URL('https://www.amazon.com/s');
+      url.searchParams.set('k', q);
+      return '<section class="dbx-permit"><h3>Shop on Amazon</h3><p>'+html(q)+'</p><p>Choose the item, check the total and confirm delivery on Amazon.</p><a class="dbx-btn" target="_blank" rel="noopener noreferrer" href="'+html(url.href)+'">See matching items</a></section>';
+    }).join('');
+  }
   function restaurantSearches(message){
     return (message.restaurant_searches || []).map(search=>{
       const url = window.DaybookHandoff.restaurantSearchUrl(search);
@@ -145,7 +159,7 @@ window.DaybookExtra = (() => {
     const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
     const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
-      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox():'')+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
@@ -267,10 +281,20 @@ window.DaybookExtra = (() => {
     stopDictation();
     text=text.trim();pendingText='';
     const addressed=addressedRequest(text);
-    if(agentEnabled() || (hasTools() && addressed)){await sendAgent(text);return;}
+    const shopping=amazonQuery(text);
+    const command=text.toLowerCase().replace(/[.!?]+$/, '');
+    const homeCommand=(db().status?.home_entities||[]).some(entity=>{
+      const label=entity.split('.')[1].replace(/_/g, ' ');
+      return [entity, label, 'the '+label].some(target=>command==='check '+target ||
+        (entity.startsWith('light.') && ['on','off'].some(state=>
+          command==='turn '+state+' '+target || command==='turn '+target+' '+state)));
+    });
+    const connectedCommand=homeCommand || /^ask my agent\s/i.test(text);
+    if(agentEnabled() || (hasTools() && (addressed || shopping || connectedCommand))){await sendAgent(text);return;}
     composerText='';sending=true;
     history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
     try {
+      if(shopping){reply('Your search is ready. Choose an item on Amazon to continue.',{amazon_searches:[shopping]});return;}
       if(addressed){reply('Your request is ready. Copy it and send it in '+addressed.assistant+'.',{assistant_handoffs:[addressed]});return;}
       if (/^(?:what(?:’s|'s| is)(?: on)? my (?:schedule|day|agenda)(?: today)?|summari[sz]e my day|show (?:me )?my (?:day|schedule))\s*[?.!]?$/i.test(text)){
         const tasks=list('tasks').filter(t=>!t.done&&t.date<=day()).map(t=>t.title);

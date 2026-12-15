@@ -50,7 +50,7 @@ CLAIMS = {
     "book_restaurant": r"booked|reserved|confirmed",
     "calendar_delete cancel_restaurant": r"cancelled|canceled",
     "file_create file_replace docx_create xlsx_create task_create task_complete task_reschedule calendar_create calendar_update local_event_create local_event_update": r"saved|created|added|updated|edited",
-    "payment_send": r"paid|purchased|charged|transferred",
+    "payment_send": r"paid|purchased|charged|transferred|ordered|bought|placed (?:your|the|an) order",
 }
 
 
@@ -339,9 +339,16 @@ class AgentRuntime:
 
     def _drive(self, s):
         definitions = self._definitions()
+        import home_tools
+        import shopping
         from assistant_providers import APIS, directed_call, direct_reply
         if not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
-            call = directed_call(s["history"][-1]["content"], definitions)
+            text = s["history"][-1]["content"]
+            call = directed_call(text, definitions) or home_tools.directed_call(text, definitions)
+            if not call and shopping.NAME in definitions and not os.getenv("DAYBOOK_OLLAMA_MODEL"):
+                query = shopping.directed_query(text)
+                if query:
+                    call = {"name": shopping.NAME, "arguments": {"query": query}}
             if call:
                 s["history"].append({"role": "assistant", "content": "", "tool_calls": [
                     {"type": "function", "function": call}]})
@@ -369,7 +376,8 @@ class AgentRuntime:
                     continue
                 important = definition.get("requires_approval") is not False
                 mutates = important or definition.get("mutates") is True or name == "task_create"
-                retrieved = any(m["tool_name"] in {"inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
+                retrieved = any(m["tool_name"].startswith("app_") or m["tool_name"] in {
+                    "home_read_state", "inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
                                 for m in self._turn_results(s))
                 if mutates and retrieved:
                     important = True
@@ -387,9 +395,23 @@ class AgentRuntime:
                 continue
             if s["manual"]:
                 last = s["history"][-1]
-                result = direct_reply(last) if last.get("tool_name") in {*APIS, "prepare_assistant_handoff"} else last["content"]
+                name = last.get("tool_name", "")
+                result = last["content"]
+                receipt = json.loads(result)
+                if name in {*APIS, "prepare_assistant_handoff"}:
+                    result = direct_reply(last)
+                elif name == shopping.NAME and last.get("outcome") == "handoff":
+                    result = "Your Amazon search is ready. Open Assistant on your phone to choose an item and check out."
+                elif name in {"home_read_state", "home_set_light"} and receipt.get("status") in {"confirmed", "read"}:
+                    value = " ".join(filter(None, (receipt["state"], receipt.get("unit"))))
+                    result = f"Home Assistant reports {receipt['entity']} is {value}."
+                elif name.startswith("app_") and last.get("outcome") == "completed":
+                    answer = receipt.get("answer") or receipt.get("message")
+                    result = f"{name[4:].replace('_', ' ')} replied: " + (answer if isinstance(answer, str) else result)
+                elif name in {shopping.NAME, "home_read_state", "home_set_light"} or name.startswith("app_"):
+                    result = receipt.get("error") or ("Request declined." if receipt.get("status") == "declined" else result)
                 display = {"role": "assistant", "content": result}
-                if last.get("tool_name") in APIS and last.get("outcome") == "completed":
+                if name in {*APIS, "home_read_state", "home_set_light"} or name.startswith("app_"):
                     display["provider_display"] = True
                 s["history"].append(display)
                 s.update(status="ready", detail="", preauth=None, manual=False)
