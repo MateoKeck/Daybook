@@ -5,6 +5,11 @@ from time import time
 KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
+COMPOUND_PREFERENCE = re.compile(
+    r"(?:and\s+|;\s*|\n\s*)(?:then\s+)?(?:please\s+)?"
+    r"(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|open|run|ask)\b",
+    re.I,
+)
 GET = re.compile(r"what (?:is|are) my (" + KEY + r")[?!.]?", re.I)
 EXTRA_ACTION = re.compile(r"[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b", re.I)
 MUSIC = re.compile(r"(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?", re.I)
@@ -97,6 +102,8 @@ def save_preference(state,key,value):
 
 def command(state, text):
     clean = text.strip()
+    if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I) and COMPOUND_PREFERENCE.search(clean):
+        return "Please tell me the preference and the other request separately so I can handle both accurately."
     suggestion = learn(state,clean)
     if suggestion is not None:
         return suggestion

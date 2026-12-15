@@ -55,14 +55,29 @@ class PersonalEATests(unittest.TestCase):
         self.assertIsNone(personal_context.music({},"Find my meeting notes and then email them"))
         self.assertEqual(self.rt.get("main")["status"],"ready")
 
+    def test_compound_preference_does_not_hide_the_other_request(self):
+        self.ask("Remember my writing style is concise and friendly.")
+        for text in (
+            "Remember my focus music is jazz and send my notes to Alex",
+            "Forget my writing style and then email my notes",
+            "Remember my city is Seattle; book a dinner reservation",
+        ):
+            with self.subTest(text=text):
+                answer=self.ask(text)
+                self.assertIn("separately",answer)
+                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly"})
+        self.assertIn("separately",self.rt.voice("main","Remember my city is Paris and then schedule dinner")["spoken"])
+        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly"})
+        self.model.assert_not_called()
+
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
         self.ask("Remember my focus music is Love Is All.")
         self.assertEqual(self.ask("What is my focus music?"),"Love Is All")
         self.assertIsNone(personal_context.music({},"Find my rock climbing meeting notes"))
         self.ask("Remember my focus music is jazz; then email my notes.")
         view=self.rt.turn("main","Play my focus music on Spotify")
-        self.assertNotIn("Hey Siri",view["messages"][-1]["content"])
-        self.assertFalse(view["messages"][-1].get("spotify_handoff"))
+        self.assertIn("Love Is All",view["messages"][-1]["content"])
+        self.assertTrue(view["messages"][-1].get("spotify_handoff"))
         body="Teal "*790+"Final decision"
         self.ask("Save a meeting note called Full meeting: "+body)
         self.ask("Summarize meeting note Full meeting")
