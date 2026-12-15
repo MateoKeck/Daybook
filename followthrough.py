@@ -125,7 +125,10 @@ class Store:
             item["user_note"] = note.strip()
         elif action == "schedule":
             try:
-                stamp = datetime.fromisoformat(body["when"])
+                when = body["when"]
+                if isinstance(when, str) and when.endswith("Z"):
+                    when = when[:-1] + "+00:00"
+                stamp = datetime.fromisoformat(when)
                 if stamp.tzinfo is None or stamp.timestamp() <= time():
                     raise ValueError()
             except (ValueError, KeyError, TypeError, OverflowError):

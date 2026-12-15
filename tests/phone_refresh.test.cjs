@@ -239,10 +239,10 @@ test('follow-ups stay inside Assistant and show an escaped tracked goal and its 
   const f=fixture();
   f.render();
   f.requests.at(-1).resolve({ok:true,json:async()=>({session_id:'main',status:'ready',messages:[],pending:null,
-    follow_items:[{id:'goal-1',revision:2,kind:'goal',status:'waiting',instruction:'Dinner <Alex>',reason:'Waiting for an email reply',
+    follow_items:[{id:'goal-1',revision:2,kind:'goal',status:'waiting',instruction:'Dinner <Alex>',reason:'Check the mailbox connection or set up the reply watch again.',
       sender:'alex@example.invalid',subject:'Dinner',due:null}]})});
   await new Promise(setImmediate);
-  for(const label of ['Share to Jarvis','Track a goal','Following up','Dinner &lt;Alex&gt;','Watch for reply','alex@example.invalid'])
+  for(const label of ['Share to Jarvis','Track a goal','Following up','Dinner &lt;Alex&gt;','Watch for reply','alex@example.invalid','Check the mailbox connection'])
     assert.ok(f.pane.innerHTML.includes(label),label);
   assert.doesNotMatch(f.pane.innerHTML, /Dinner <Alex>/);
   assert.equal(f.timers.size,1);

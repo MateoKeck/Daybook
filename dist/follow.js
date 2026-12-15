@@ -7,7 +7,7 @@ window.DaybookFollow = (() => {
       const drafts=local();
       const cards=items.map(item=>{
         const due=item.due ? ' · '+new Date(item.due*1000).toLocaleString() : '';
-        const waiting=item.status==='queued'?'Queued':item.status==='attention'?'Ready for review':item.sender?'Waiting for a reply':item.reason.startsWith('Check the mailbox')?item.reason:'Next check-in';
+        const waiting=item.status==='queued'?'Queued':item.status==='attention'?'Ready for review':item.reason?.startsWith('Check the mailbox')?item.reason:item.sender?'Waiting for a reply':'Next check-in';
         return '<article class="dbx-follow-item"><strong>'+html(item.instruction)+'</strong><p>'+html(waiting+due)+'</p>'+
           (item.sender?'<p>'+html('Watching '+item.sender+' for “'+item.subject+'”')+'</p>':'')+
           '<div class="dbx-chips">'+button('View','follow-view',item.id)+button('Continue','follow-continue',item.id)+

@@ -144,7 +144,7 @@ class FollowTests(unittest.TestCase):
             v=self.rt.turn("main","Track this goal: Test the schedule.")
             item=v["follow_items"][0]
             when=datetime.now(timezone.utc)+timedelta(hours=3)
-            self.rt.follow.edit("main",dict(item,action="schedule",when=when.isoformat()))
+            self.rt.follow.edit("main",dict(item,action="schedule",when=when.isoformat(timespec="milliseconds").replace("+00:00","Z")))
             with self.assertRaises(ValueError):
                 self.rt.follow.edit("main",dict(item,action="close"))
             with patch("followthrough.time",return_value=when.timestamp()+1):
