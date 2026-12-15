@@ -25,7 +25,10 @@ def execute(name, args):
 def directed_query(text):
     match = re.fullmatch(r"(?:search amazon for (.+)|(?:find|buy|order) (.+?) (?:on|from) amazon)[.!?]?",
                          text.strip(), re.I)
-    if not match or re.search(r"(?:\bthen\b|[;\n])", text, re.I):
+    compound = re.search(r"\bthen\b|[;\n]|\band\s+(?:(?:also|please)\s+)*(?:check|tell|read|turn|switch|"
+                         r"set|ask|send|email|text|remind|schedule|book|open|add|find|search|buy|order|show|look)\b",
+                         text, re.I)
+    if not match or compound:
         return None
     query = (match[1] or match[2]).strip().rstrip(".!?").strip()
     return query if 0 < len(query) <= 300 and query.isprintable() else None

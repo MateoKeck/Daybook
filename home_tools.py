@@ -17,7 +17,9 @@ def _settings():
     entities = [e.strip() for e in os.getenv("DAYBOOK_HOME_ENTITIES", "").split(",")]
     if not (origin and token and 1 <= len(entities) <= 32 and all(ENTITY.fullmatch(e) for e in entities)):
         return None
-    if not re.fullmatch(r"https?://[a-zA-Z0-9.\-\[\]:]+", origin) or not re.fullmatch(r"[!-~]{1,8192}", token):
+    if not re.fullmatch(r"https?://(?:[a-zA-Z0-9.-]+|\[[a-fA-F0-9:]+\])(?::[0-9]{1,5})?", origin):
+        return None
+    if not re.fullmatch(r"[!-~]{1,8192}", token):
         return None
     try:
         url = urlsplit(origin)

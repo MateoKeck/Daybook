@@ -8,6 +8,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import artifact_api
+import day_tools
+import extensions
 import home_tools
 import shopping
 from agent_runtime import AgentRuntime
@@ -105,6 +107,7 @@ class HomeAndShoppingTests(unittest.TestCase):
     def test_unconfigured_invalid_and_out_of_scope_devices(self):
         for settings in ({"DAYBOOK_HOME_TOKEN": ""}, {"DAYBOOK_HOME_ENTITIES": "lock.front"},
                          {"DAYBOOK_HOME_URL": "http://192.168.1.20"}, {"DAYBOOK_HOME_URL": "https://host:65536"},
+                         {"DAYBOOK_HOME_URL": "http://[::1]unexpected.example"},
                          {"DAYBOOK_HOME_URL": "https://user:secret@host"}, {"DAYBOOK_HOME_URL": "https://host/path"}):
             with patch.dict(os.environ, settings):
                 self.assertEqual(home_tools.definitions(), [])
@@ -126,6 +129,32 @@ class HomeAndShoppingTests(unittest.TestCase):
         self.assertEqual(self.hub.calls, [])
         self.model.assert_not_called()
 
+    def test_compound_shopping_preserves_the_second_action_for_the_planner(self):
+        for text in ("Search Amazon for paper towels and check the office temperature.",
+                     "Search Amazon for pens and also ask my agent for notes.",
+                     "Buy notebooks on Amazon, then turn off the lamp."):
+            self.assertIsNone(shopping.directed_query(text))
+        self.assertEqual(shopping.directed_query("Search Amazon for paper towels and toilet paper."),
+                         "paper towels and toilet paper")
+        self.model.return_value = {"content": "Both parts reached the planner."}
+        text = "Search Amazon for paper towels and check the office temperature."
+        result = self.runtime.turn("main", text)
+        self.assertEqual(self.model.call_args.args[0][-1]["content"], text)
+        self.assertNotIn("amazon_searches", result["messages"][-1])
+
+    def test_ordered_options_are_distinct_from_a_purchase_claim(self):
+        state = {"history": []}
+        for text in ("I ordered these options by price: A, B, C.", "I ordered them alphabetically."):
+            self.assertEqual(AgentRuntime._ground_reply(state, text), text)
+        self.assertNotEqual(AgentRuntime._ground_reply(state, "I ordered the planner."), "I ordered the planner.")
+        self.assertNotEqual(AgentRuntime._ground_reply(state, "I ordered the items."), "I ordered the items.")
+
+    def test_shopping_only_reply_cannot_invent_a_checkout(self):
+        state = {"history": [{"role": "tool", "tool_name": shopping.NAME, "outcome": "handoff"}]}
+        text = AgentRuntime._ground_reply(state, "Your order has been placed.")
+        self.assertIn("complete checkout on Amazon", text)
+        self.assertNotIn("has been placed", text)
+
     def test_shopping_card_needs_authentic_tool_role_and_success_receipt(self):
         for role, outcome, data in (("assistant", "handoff", {"query": "notebooks", "status": "handoff"}),
                                   ("tool", "failed", {"query": "fake", "status": "handoff"}),
@@ -142,6 +171,7 @@ class HomeAndShoppingTests(unittest.TestCase):
         f = self.root / "agents.json"
         f.write_text(json.dumps(config))
         with patch.dict(os.environ, {"DAYBOOK_EXTENSIONS_FILE": str(f)}), patch("extensions._post") as send:
+            self.assertEqual(extensions.registered_agents(), ["research desk"])
             send.return_value = {"answer": "Fixture notes."}
             pending = self.runtime.turn("main", "Ask my agent Research Desk to compare A and B")["pending"]
             self.assertEqual(pending["arguments"], {"prompt": "compare A and B", "destination": endpoint})
@@ -156,18 +186,35 @@ class HomeAndShoppingTests(unittest.TestCase):
             self.assertEqual([m["role"] for m in model_input if "Fixture notes" in m["content"]], ["tool"])
         self.model.assert_not_called()
 
+    def test_named_agent_with_to_in_name_prefers_longest_registered_match(self):
+        import assistant_providers
+        prompt = {"type": "string"}
+        dest = {"type": "string", "enum": ["https://fixture.invalid/ask"]}
+        catalog = {name: {"name": name, "parameters": {"properties": {"prompt": prompt, "destination": dest}}}
+                   for name in ("app_go", "app_go_to_market")}
+        proposal = assistant_providers.directed_call("Ask my agent Go To Market to compare two ideas.", catalog)
+        self.assertEqual(proposal["name"], "app_go_to_market")
+        self.assertEqual(proposal["arguments"]["prompt"], "compare two ideas.")
+        colon = assistant_providers.directed_call("Ask my agent Go To Market: compare A and B", catalog)
+        self.assertEqual((colon["name"], colon["arguments"]["prompt"]), ("app_go_to_market", "compare A and B"))
+
     def test_compound_model_turn_resumes_after_light_review_and_shows_shopping_card(self):
         def call(name, **args):
             return {"tool_calls": [{"function": {"name": name, "arguments": args}}]}
+        day_tools.queue().save_workspace({"version": 0, "state": {"events": [
+            {"id": "meeting", "title": "Synthetic planning meeting", "date": "2031-02-12", "time": "09:30"}]}})
         self.model.side_effect = [
+            call("today_brief", date="2031-02-12"),
             call("home_read_state", hub=self.origin, entity="sensor.office_temperature"),
             call("home_set_light", hub=self.origin, entity="light.desk_lamp", state="on"),
             call(shopping.NAME, query="desk planner"), {"content": "I ordered the planner."}]
         with patch.dict(os.environ, {"DAYBOOK_OLLAMA_MODEL": "fixture"}):
-            pending = self.runtime.turn("main", "Check the temperature, turn on my desk lamp, and find a desk planner.")["pending"]
+            pending = self.runtime.turn("main", "Check my calendar and the temperature, turn on my desk lamp, and find a desk planner.")["pending"]
             self.assertEqual(pending["name"], "home_set_light")
             self.assertEqual(len(self.hub.calls), 1)
             result = self.runtime.decide("main", pending["id"], True)
         self.assertEqual(result["messages"][-1]["amazon_searches"], ["desk planner"])
         self.assertNotIn("I ordered", result["messages"][-1]["content"])
-        self.assertEqual(self.model.call_count, 4)
+        calendar_result = json.loads(self.model.call_args_list[1].args[0][-1]["content"])
+        self.assertEqual(calendar_result["tool_data"]["localEvents"][0]["title"], "Synthetic planning meeting")
+        self.assertEqual(self.model.call_count, 5)

@@ -106,18 +106,36 @@ window.DaybookExtra = (() => {
       const url=part.replace(/[).,;]+$/,'');return '<a href="'+html(url)+'" target="_blank" rel="noopener noreferrer">'+html(url)+'</a>'+html(part.slice(url.length));
     }).join('');
   }
+  function compoundShoppingRequest(text) {
+    return /^(?:search amazon for |(?:find|buy|order) .+? (?:on|from) amazon\b)/i.test(text) && /(?:\bthen\b|[;\n]|\band\s+(?:(?:also|please)\s+)*(?:check|tell|read|turn|switch|set|ask|send|email|text|remind|schedule|book|open|add|find|search|buy|order|show|look)\b)/i.test(text);
+  }
   function amazonQuery(text) {
-    if (/\bthen\b|[;\n]/i.test(text)) return '';
+    if (compoundShoppingRequest(text)) return '';
     const match=text.match(/^(?:search amazon for (.+)|(?:find|buy|order) (.+?) (?:on|from) amazon)[.!?]?$/i);
     const query=(match?.[1]||match?.[2]||'').trim().replace(/[.!?]+$/, '').trim();
     return query.length<=300 && !/[\x00-\x1f\x7f]/.test(query) ? query : '';
   }
+  function amazonProductId(query) {
+    const asin=query.match(/^ASIN\s+([A-Z0-9]{10})$/i);
+    if (asin) return asin[1].toUpperCase();
+    try {
+      const url=new URL(query);
+      if (url.origin!=='https://www.amazon.com' && url.origin!=='https://amazon.com') return null;
+      if (url.username || url.password) return null;
+      const match=url.pathname.match(/^\/(?:[^/]+\/)?(?:dp|gp\/product)\/([a-z0-9]{10})(?:\/|$)/i);
+      return match ? match[1].toUpperCase() : null;
+    } catch { return null; }
+  }
   function amazonCards(message) {
     if (!Array.isArray(message.amazon_searches)) return '';
     return message.amazon_searches.filter(q=>typeof q==='string' && q.trim() && q.length<=300).map(q=>{
-      const url=new URL('https://www.amazon.com/s');
-      url.searchParams.set('k', q);
-      return '<section class="dbx-permit"><h3>Shop on Amazon</h3><p>'+html(q)+'</p><p>Choose the item, check the total and confirm delivery on Amazon.</p><a class="dbx-btn" target="_blank" rel="noopener noreferrer" href="'+html(url.href)+'">See matching items</a></section>';
+      const asin=amazonProductId(q);
+      if (!asin && /^https?:\/\//i.test(q)) {
+        return '<section class="dbx-permit"><h3>Review product link</h3><p>Use a full Amazon US product link, an ASIN, or an item description to prepare this request.</p></section>';
+      }
+      const url=new URL(asin ? 'https://www.amazon.com/dp/'+asin : 'https://www.amazon.com/s');
+      if (!asin) url.searchParams.set('k', q);
+      return '<section class="dbx-permit"><h3>Shop on Amazon</h3><p>'+html(asin ? 'Product ID '+asin : q)+'</p><p>Check the item, total and delivery details before you place your order on Amazon.</p><a class="dbx-btn" target="_blank" rel="noopener noreferrer" href="'+html(url.href)+'">'+(asin ? 'Review this item' : 'See matching items')+'</a></section>';
     }).join('');
   }
   function restaurantSearches(message){
@@ -281,6 +299,7 @@ window.DaybookExtra = (() => {
     stopDictation();
     text=text.trim();pendingText='';
     const addressed=addressedRequest(text);
+    const compoundShopping=compoundShoppingRequest(text);
     const shopping=amazonQuery(text);
     const command=text.toLowerCase().replace(/[.!?]+$/, '');
     const homeCommand=(db().status?.home_entities||[]).some(entity=>{
@@ -290,10 +309,11 @@ window.DaybookExtra = (() => {
           command==='turn '+state+' '+target || command==='turn '+target+' '+state)));
     });
     const connectedCommand=homeCommand || /^ask my agent\s/i.test(text);
-    if(agentEnabled() || (hasTools() && (addressed || shopping || connectedCommand))){await sendAgent(text);return;}
+    if(agentEnabled() || (hasTools() && (addressed || shopping || compoundShopping || connectedCommand))){await sendAgent(text);return;}
     composerText='';sending=true;
     history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
     try {
+      if(compoundShopping && !addressed){reply('Open your Mac-backed Daybook with its local model running to handle this multi-step request.');return;}
       if(shopping){reply('Your search is ready. Choose an item on Amazon to continue.',{amazon_searches:[shopping]});return;}
       if(addressed){reply('Your request is ready. Copy it and send it in '+addressed.assistant+'.',{assistant_handoffs:[addressed]});return;}
       if (/^(?:what(?:’s|'s| is)(?: on)? my (?:schedule|day|agenda)(?: today)?|summari[sz]e my day|show (?:me )?my (?:day|schedule))\s*[?.!]?$/i.test(text)){
@@ -454,9 +474,14 @@ window.DaybookExtra = (() => {
   function connections() {
     const integrations=[['google','Google Calendar','Work schedule and availability','G'],['apple','Apple Calendar','Personal iCloud calendar','◷']];
     const names=connected().map(c=>c.id);
+    const devices=db().status?.home_entities || [], agents=db().status?.registered_agents || [];
+    const homeHelp=devices.length ? 'Selected devices: '+devices.join(', ') : 'Choose the lights and sensors Daybook can access from your Mac.';
+    const agentHelp=agents.length ? 'Registered: '+agents.join(', ')+'. Try “Ask my agent '+agents[0]+' to …”' : 'Register a personal agent on your Mac to send it a prompt from this conversation.';
     return head('Connections','Manage the calendars, apps, and agents in your workspace.')+'<h2 class="dbx-group">Calendars</h2>'+
       integrations.map(([id,name,help,glyph])=>'<section class="dbx-card dbx-row"><div class="dbx-logo '+id+'">'+glyph+'</div><div class="dbx-fill"><h3>'+name+'</h3><p>'+help+'</p></div>'+btn(names.includes(id)?'Configured':'Set up','setup','','data-provider="'+id+'"')+'</section>').join('')+
       '<h2 class="dbx-group">Assistant model</h2><section class="dbx-card dbx-row"><div class="dbx-logo">✳</div><div class="dbx-fill"><h3>'+html(db().status?.assistant?.enabled?db().status.assistant.model:'Built-in commands')+'</h3><p>'+ (db().status?.assistant?.enabled?'Local Ollama model configured':'Add a local Ollama model for free-form requests.')+'</p></div>'+btn('Setup details','model')+'</section>'+
+      '<h2 class="dbx-group">Home and agents</h2><section class="dbx-card dbx-row"><div class="dbx-fill"><h3>Home Assistant</h3><p>'+html(homeHelp)+'</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/HOME.md" target="_blank" rel="noopener noreferrer">Connect devices</a></section>'+
+      '<section class="dbx-card dbx-row"><div class="dbx-fill"><h3>Personal agents</h3><p>'+html(agentHelp)+'</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/EXTENSIONS.md" target="_blank" rel="noopener noreferrer">Connect an agent</a></section>'+
       '<div class="dbx-card dbx-row"><div class="dbx-fill"><h3>Setup guides</h3><p>Connect email and files, or dictate requests from your wrist.</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/TOOLS.md" target="_blank" rel="noopener noreferrer">Email &amp; files</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/WATCH.md" target="_blank" rel="noopener noreferrer">Apple Watch voice</a></div>'+
       '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
   }

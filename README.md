@@ -48,7 +48,7 @@ Try “Give me my morning briefing. What needs my attention?” In one read, the
 | Read, revise, or create a document | Share a dedicated folder with the server. [Text file setup](TOOLS.md) and [Word and Excel setup](OFFICE.md). |
 | Reserve a restaurant table | [Restaurant connections](RESERVATIONS.md). With an authorized booking service, Daybook can check offers and book a specific table after approval. Otherwise it opens a booking service for you to finish. A booking requires a confirmation receipt. |
 | Read home sensors or control lights | [Home Assistant setup](HOME.md). Read selected sensors and review an exact light change by phone or Siri. |
-| Shop on Amazon | Say “Search Amazon for a meter-long USB-C cable” or “Order paper towels from Amazon.” Daybook prepares a search on Amazon US. Choose the item, verify the total and delivery details, and place the order on Amazon. Works in the hosted preview as well as the Mac workspace. |
+| Shop on Amazon | Say “Search Amazon for a meter-long USB-C cable” or “Order paper towels from Amazon.” Daybook prepares a search on Amazon US. For an exact product, use “Find ASIN B012345678 on Amazon” with the product’s real ASIN, or paste a short canonical Amazon US product URL (such as a /dp/ link) after “Search Amazon for”. Choose the item, verify the total and delivery details, and place the order on Amazon. Works in the hosted preview as well as the Mac workspace. |
 | Add another app or agent | [Custom tools](EXTENSIONS.md). Register a fixed operator-owned endpoint and typed inputs. Say “Ask my agent Research Desk to …” to send an exact prompt to a configured agent after review. |
 
 ## Data

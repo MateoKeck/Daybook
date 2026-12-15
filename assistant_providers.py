@@ -6,6 +6,7 @@ from urllib.error import HTTPError
 from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
 
 from assistant_tools import _tool, _validate
+from extensions import prompt_agent_name
 
 DESTINATIONS = ("Claude", "ChatGPT", "Muse")
 PROMPT = {"type": "string", "minLength": 1, "maxLength": 8000,
@@ -38,15 +39,17 @@ def definitions():
 
 def directed_call(text, catalog):
     """Only direct an explicitly addressed user message; ordinary turns still use the local model."""
-    agent = re.fullmatch(r"ask my agent ([a-z][a-z0-9 ]{0,47}?)(?:\s*:\s*|\s+to\s+)(.+)", text.strip(), re.I | re.S)
-    if agent:
-        name = "app_" + "_".join(agent[1].lower().split())
-        definition = catalog.get(name, {})
-        fields = definition.get("parameters", {}).get("properties", {})
-        if (set(fields) == {"destination", "prompt"} and fields["prompt"].get("type") == "string"
-                and fields["destination"].get("enum") and agent[2].strip()):
-            return {"name": name, "arguments": {"destination": fields["destination"]["enum"][0],
-                                                "prompt": agent[2].strip()}}
+    addressed = re.fullmatch(r"ask my agent\s+(.+)", text.strip(), re.I | re.S)
+    if addressed:
+        # A longer registered name can contain the word "to" or another agent's name.
+        for name in sorted(catalog, key=len, reverse=True):
+            label = prompt_agent_name(catalog[name])
+            if not label:
+                continue
+            match = re.fullmatch(re.escape(label) + r"(?:\s*:\s*|\s+to\s+)(.+)", addressed[1], re.I | re.S)
+            if match and match[1].strip():
+                destination = catalog[name]["parameters"]["properties"]["destination"]["enum"][0]
+                return {"name": name, "arguments": {"destination": destination, "prompt": match[1].strip()}}
     match = re.fullmatch(r"(ask|prepare for)\s+(Claude|ChatGPT|Muse)\b(?:\s*[:,]\s*|\s+(?:to\s+)?)(.+)",
                          text.strip(), re.I | re.S)
     if not match or "prepare_assistant_handoff" not in catalog:

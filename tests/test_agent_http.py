@@ -76,6 +76,26 @@ class AgentHTTPTests(unittest.TestCase):
                          [{"assistant": "Muse", "prompt": "compare two menus"}])
         self.assertEqual(self.steps, 0)
 
+    def test_home_and_shopping_share_private_phone_status_and_voice_history(self):
+        with patch.dict(os.environ, {"DAYBOOK_HOME_URL": "https://home.example.invalid",
+                                    "DAYBOOK_HOME_TOKEN": "synthetic-secret", "DAYBOOK_OLLAMA_MODEL": "",
+                                    "DAYBOOK_HOME_ENTITIES": "light.reading_lamp"}):
+            _, status = self.api("/api/status")
+            self.assertEqual(status["home_entities"], ["light.reading_lamp"])
+            self.assertNotIn("synthetic-secret", json.dumps(status))
+            body = {"text": "Find two notebooks on Amazon", "session_id": "main", "request_id": "fixture-notebooks"}
+            code, receipt = self.api("/api/agent/voice", body)
+            self.assertEqual((code, receipt["accepted"]), (200, True))
+            self.assertTrue(self.api("/api/agent/voice", body)[1]["duplicate"])
+            deadline = monotonic() + 5
+            _, view = self.api("/api/agent?session_id=main")
+            while view["status"] == "busy" and monotonic() < deadline:
+                sleep(0.02)
+                _, view = self.api("/api/agent?session_id=main")
+            self.assertEqual(view["messages"][-1]["amazon_searches"], ["two notebooks"])
+            self.assertEqual(len(view["messages"]), 2)
+            self.assertEqual(self.steps, 0)
+
     def test_speech_request_resumes_after_phone_review(self):
         code, start = self.api("/api/agent/turn", {"text": "Update the brief and draft an email to Alex."})
         self.assertEqual(code, 200)

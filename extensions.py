@@ -120,7 +120,29 @@ def _load():
 
 
 def definitions():
-    return [v[0] for v in _load().values()]
+    result = []
+    for definition, _, token in _load().values():
+        if token and not re.fullmatch(r"[!-~]{1,4096}", os.getenv(token, "")):
+            definition.update(available=False, availability_reason="Set this app's bearer credential on the Mac running Daybook.")
+        result.append(definition)
+    return result
+
+
+def prompt_agent_name(tool):
+    name = tool.get("name", "")
+    fields = tool.get("parameters", {}).get("properties", {})
+    if (re.fullmatch(r"app_[a-z][a-z0-9]*(?:_[a-z0-9]+)*", name)
+            and set(fields) == {"prompt", "destination"} and fields["prompt"].get("type") == "string"
+            and fields["destination"].get("enum")):
+        return name[4:].replace("_", " ")
+    return None
+
+
+def registered_agents():
+    try:
+        return sorted(label for tool in definitions() if (label := prompt_agent_name(tool)))
+    except (ValueError, OSError):
+        return []
 
 
 class _NoRedirect(HTTPRedirectHandler):

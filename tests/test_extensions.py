@@ -34,6 +34,13 @@ class ExtensionTests(unittest.TestCase):
         self.assertIn("destination",t["parameters"]["required"])
         self.assertNotIn("MY_READING_TOKEN",json.dumps(t))
 
+    def test_missing_credential_reports_unavailability_without_disclosing_it(self):
+        with patch.dict(os.environ, MY_READING_TOKEN=""):
+            tool = ext.definitions()[0]
+        self.assertFalse(tool["available"])
+        self.assertIn("credential", tool["availability_reason"])
+        self.assertNotIn("MY_READING_TOKEN", json.dumps(tool))
+
     def test_fixed_post(self):
         with patch.object(ext,"_post",return_value={"id":"item1"}) as send:
             result=ext.execute("app_reading_item",dict(title="Read",priority=2,destination=self.endpoint))
