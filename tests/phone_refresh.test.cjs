@@ -308,3 +308,11 @@ test('a rejected follow edit refreshes the list and asks to reopen the updated i
   await assert.rejects(follow.act('follow-close','goal',[{id:'goal',revision:1}]), /Item changed.*Reopen/);
   assert.equal(refreshes,1);
 });
+
+test('fitness connections show a private readout and a setup path to the official Strava connector', () => {
+  const f=fixture();
+  f.render('connections');
+  assert.match(f.pane.innerHTML,/Show fitness brief/);
+  assert.match(f.pane.innerHTML,/FITNESS\.md/);
+  assert.match(f.pane.innerHTML,/Prepare Strava question/);
+});

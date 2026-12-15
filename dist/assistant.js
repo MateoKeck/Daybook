@@ -304,10 +304,22 @@ window.DaybookExtra = (() => {
     const title=text.replace(hit[1],'').replace(/(?:\s+(?:today|tomorrow|on \d{4}-\d{2}-\d{2}|(?:on )?(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday))|\s+at\s+\d{1,2}(?::\d{2})?\s*(?:am|pm)?)\s*[.!]?$/ig,'').replace(/\s+(?:today|tomorrow)\s*$/i,'').trim()||text;
     return {intent:hit[0],title,date:readDate(text),time:readTime(text)};
   }
+  const fitnessGuide='<a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/FITNESS.md" target="_blank" rel="noopener noreferrer">Fitness setup</a>';
+  async function fitnessBrief(){
+    let spoken='Open your Mac-backed Daybook to see your private fitness brief.';
+    if(hasTools()){
+      try{spoken=(await api('fitness/brief')).spoken;}catch{spoken='The private fitness brief could not be loaded. Check the Mac connection.';}
+    }
+    info('Private fitness brief','<p>'+html(spoken)+'</p>'+fitnessGuide);
+  }
   async function handleRequest(text) {
     if(sending || !text.trim())return;
     stopDictation();
     text=text.trim();pendingText='';
+    if(/^(?:(?:show|give) me my |show my |my |what(?:[’']s| is) my )?fitness brief[?.!]?$/i.test(text)){
+      composerText='';
+      await fitnessBrief();return;
+    }
     const addressed=addressedRequest(text);
     const compoundShopping=compoundShoppingRequest(text);
     const shopping=amazonQuery(text);
@@ -494,6 +506,9 @@ window.DaybookExtra = (() => {
   }
   function safeLink(value){try{const u=new URL(value);return ['https:','http:'].includes(u.protocol)&&!u.username&&!u.password?u.href:'';}catch{return '';}}
   function connections() {
+    const fitness=db().status?.fitness;
+    const fitnessStatus=fitness ? (fitness.apple_imported?'Apple activity imported. ':'Apple activity not set up. ')+
+      (fitness.whoop_token_configured?'WHOOP token configured.':'WHOOP not set up.') : 'On your Mac, connect Apple activity totals or WHOOP recovery.';
     const integrations=[['google','Google Calendar','Work schedule and availability','G'],['apple','Apple Calendar','Personal iCloud calendar','◷']];
     const names=connected().map(c=>c.id);
     const devices=db().status?.home_entities || [], agents=db().status?.registered_agents || [];
@@ -504,6 +519,8 @@ window.DaybookExtra = (() => {
       '<h2 class="dbx-group">Assistant model</h2><section class="dbx-card dbx-row"><div class="dbx-logo">✳</div><div class="dbx-fill"><h3>'+html(db().status?.assistant?.enabled?db().status.assistant.model:'Built-in commands')+'</h3><p>'+ (db().status?.assistant?.enabled?'Local Ollama model configured':'Add a local Ollama model for free-form requests.')+'</p></div>'+btn('Setup details','model')+'</section>'+
       '<h2 class="dbx-group">Home and agents</h2><section class="dbx-card dbx-row"><div class="dbx-fill"><h3>Home Assistant</h3><p>'+html(homeHelp)+'</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/HOME.md" target="_blank" rel="noopener noreferrer">Connect devices</a></section>'+
       '<section class="dbx-card dbx-row"><div class="dbx-fill"><h3>Personal agents</h3><p>'+html(agentHelp)+'</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/EXTENSIONS.md" target="_blank" rel="noopener noreferrer">Connect an agent</a></section>'+
+      '<h2 class="dbx-group">Fitness</h2><div class="dbx-card"><h3>Private fitness brief</h3><p>'+html(fitnessStatus)+'</p><div class="dbx-controls">'+btn('Show fitness brief','fitness-brief')+fitnessGuide+'</div></div>'+
+      '<div class="dbx-card"><h3>Strava</h3><p>Prepare a question for your Strava-connected Claude account.</p>'+btn('Prepare Strava question','fitness-strava')+'</div>'+
       '<div class="dbx-card dbx-row"><div class="dbx-fill"><h3>Setup guides</h3><p>Connect email and files, or dictate requests from your wrist.</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/TOOLS.md" target="_blank" rel="noopener noreferrer">Email &amp; files</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/WATCH.md" target="_blank" rel="noopener noreferrer">Apple Watch voice</a></div>'+
       '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
   }
@@ -549,6 +566,8 @@ window.DaybookExtra = (() => {
       if(action==='agent-confirm'||action==='agent-decline'){
         if(!needsRefresh&&!agentBusy&&session?.pending?.id===b.dataset.id)agentAction('decide',{approval_id:b.dataset.id,approve:action==='agent-confirm'});
       }
+      if(action==='fitness-brief')void fitnessBrief();
+      if(action==='fitness-strava')ask('Prepare for Claude: Using my connected Strava account, summarize my recent activities.');
       if(action==='setup')setup(b.dataset.provider);
       if(action==='model')info('Local assistant model',
         '<p>Open Ollama on the Mac that will run Daybook. To install the model used in the setup guide, run this in Terminal.</p>'+
