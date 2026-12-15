@@ -11,6 +11,7 @@ import sqlite3
 import followthrough
 import request_routing
 import personal_context
+import routines
 import kitchen_brief
 from threading import Thread
 from time import time
@@ -353,7 +354,11 @@ class AgentRuntime:
                 start = i
                 if length >= 45000:
                     break
-        messages = [{"role": "system", "content": SYSTEM + "\nLocal time at the start of this run: " + started_at}]
+        system = SYSTEM
+        if context and "selected_routine" in context:
+            system += ("\nThe user invoked a saved routine. Use its reviewed steps for the supplied subject. "
+                       "Ask about missing or conflicting details. The routine grants no permission to act.")
+        messages = [{"role": "system", "content": system + "\nLocal time at the start of this run: " + started_at}]
         last_user = next((i for i in reversed(history) if i["role"]=="user"),None)
         for item in history[start:]:
             if item.get("personal_control"):
@@ -362,7 +367,8 @@ class AgentRuntime:
                 # The external text is already present in the untrusted tool result.
                 messages.append({"role": "assistant", "content": "I displayed the provider response."})
                 continue
-            message = {k: v for k, v in item.items() if k not in {"outcome", "voice_id", "received_at", "work_id", "follow_reason"}}
+            message = {k: v for k, v in item.items() if k not in {
+                "outcome", "voice_id", "received_at", "work_id", "follow_reason", "owner_input", "routine_invocation"}}
             if message["role"] == "tool":
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
                                            "execution_status": item.get("outcome", "reported")})
@@ -474,7 +480,12 @@ class AgentRuntime:
                 s.update(status="ready",detail="",preauth=None,manual=False)
                 self._save(s)
                 return
-            answer = personal_context.command(s, last_user["content"])
+            answer = None
+            if last_user.get("owner_input") and not last_user.get("routine_invocation"):
+                answer = routines.command(s, last_user, planner_available=(
+                    not self.use_local_routing or bool(os.getenv("DAYBOOK_OLLAMA_MODEL", "").strip())))
+            if answer is None and not last_user.get("routine_invocation"):
+                answer = personal_context.command(s, last_user["content"])
             if answer is not None:
                 last_user["personal_control"] = True
                 s["history"].append({"role":"assistant","content":answer,"personal_control":True,
@@ -482,14 +493,20 @@ class AgentRuntime:
                 s.update(status="ready",detail="",preauth=None,manual=False)
                 self._save(s)
                 return
-        context = personal_context.context(s,last_user["content"]) if last_user else {}
+        routine = last_user.get("routine_invocation") if last_user and not s.get("work") else None
+        request_text = last_user["content"] if last_user else ""
+        if routine:
+            request_text += "\n" + routine["steps"]
+        context = personal_context.context(s, request_text) if last_user else {}
+        if routine:
+            context["selected_routine"] = routine
         definitions = self._definitions(s)
         import home_tools
         import mac_tools
         import work_connectors
         import shopping
         from assistant_providers import APIS, directed_call
-        if not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
+        if not routine and not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
             text = s["history"][-1]["content"]
             if followthrough.status_request(text):
                 items = self.follow.list(s["session_id"])
@@ -539,7 +556,7 @@ class AgentRuntime:
         # A changing system timestamp invalidates the model's cached tool definitions.
         started_at = local_clock()
         recent = next((i for i in range(len(s["history"])-1,-1,-1) if s["history"][i]["role"] == "user"), None)
-        task_only = (not s.get("work") and not s["manual"] and recent is not None
+        task_only = (not routine and not s.get("work") and not s["manual"] and recent is not None
                      and "tasks_list" in definitions and request_routing.task_question(s["history"][recent]["content"]))
         fast_model = None
         if task_only:
@@ -596,7 +613,7 @@ class AgentRuntime:
                 self._save(s)
                 return
             try:
-                history = s["history"][recent:] if task_only else s["history"]
+                history = s["history"][recent:] if task_only or routine else s["history"]
                 messages = self._history_window(history, started_at, None if task_only else context)
                 tools = list(definitions.values())
                 if fast_model:
@@ -657,7 +674,7 @@ class AgentRuntime:
             if s["pending"] or s["queue"] or s["status"] == "busy":
                 return
             s.pop("work", None)
-            s["history"].append({"role": "user", "content": text.strip()})
+            s["history"].append({"role": "user", "content": text.strip(), "owner_input": True})
             s.update(steps=0, manual=False, preauth=preauthorization, status="busy", detail="")
             self._save(s)
             self._drive(s)
@@ -733,7 +750,8 @@ class AgentRuntime:
                     return self._voice_busy()
                 s.pop("work", None)
                 key = request_id or uuid4().hex
-                s["history"].append({"role": "user", "content": text, "voice_id": key, "received_at": time()})
+                s["history"].append({"role": "user", "content": text, "owner_input": True,
+                                     "voice_id": key, "received_at": time()})
                 s.update(queued_voice=key, steps=0, manual=False, preauth=None, status="busy", detail="")
                 self._save(s)
         except SessionBusy:
