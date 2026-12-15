@@ -5,11 +5,37 @@ from time import time
 KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
+QUOTED_TEXT = re.compile(
+    r'''(?<!\S)"[^"]*"|“[^”]*”|(?<!\S)['‘](?!\d)'''
+    r"(?:[^'‘’\n]|(?<=\w)['’](?=\w)|(?<=s)['’](?=\s+(?!(?:and|then|also)\b)\w)"
+    r"|(?<=s)['’](?=\s+and\s+[\w-]+['’]s?\s))*"
+    r"['’](?=\s|[.,!?:;]|$)", re.I)
+MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
+LIST_SEPARATORS = {"and", "&", "plus", ","}
+BOOK_EVENT = r"book (?:fairs?|clubs?)(?: meetings?)?"
+PREFERENCE_NOUN = rf"(?:book collecting|text messages?|{BOOK_EVENT})"
+OPTIONAL_MODIFIER = rf"(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*"
+NOUN_PHRASE = re.compile(PREFERENCE_NOUN + OPTIONAL_MODIFIER, re.I)
+NOUN_MODIFIER = re.compile(rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})\b(?:\s+.*)?", re.I)
+BOOK_EVENT_NAME = re.compile(BOOK_EVENT + OPTIONAL_MODIFIER, re.I)
+PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
+CLAUSE_START = re.compile(
+    r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
+    r"\b(?:and|then|also|plus|afterwards?|next)\s+|[,;&]\s*|\s[-–—]+\s+|\.\s+|\n\s*)"
+    r"(?P<prefix>(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?)", re.I)
+FOLLOW_UP = re.compile(
+    r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|run|ask|play|save|capture)\s+\S|"
+    r"open\s+(?:my|the)\s+\S|(?P<summary>summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\b)|"
+    r"(?:read|show)\s+(?:(?:me\s+)?(?:my|the)\s+)?"
+    r"(?:(?:latest|recent)\s+)?(?:meeting notes?|social drafts?|granola notes?|tasks|calendar(?!\s+layout\b)|schedule)\b)",
+    re.I,
+)
 GET = re.compile(r"what (?:is|are) my (" + KEY + r")[?!.]?", re.I)
 EXTRA_ACTION = re.compile(r"[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b", re.I)
 MUSIC = re.compile(r"(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?", re.I)
 NOTE = re.compile(r"(?:save|capture) (?:a )?(meeting note|social draft) (?:for |called |titled )?([^:\n]{1,80}):\s*([\s\S]+)", re.I)
 LIST = {"show my meeting notes":"meeting note","show my social drafts":"social draft"}
+LIST_PREFERENCES = {"what do you remember about me", "show my preferences", "show my saved preferences"}
 READ = re.compile(r"(?:read|show) (?:my |the )?(meeting note|social draft) (?:for |called |titled )?(.+)", re.I)
 STOP = {"a","an","my","the","this","that","can","you","please","for","some","play","with","and","what","about","from","make","plan"}
 
@@ -95,14 +121,70 @@ def save_preference(state,key,value):
     return "I’ll remember your "+key+"."
 
 
+def has_preference_followup(text, preference):
+    """Inspect each unquoted clause without removing any following clauses."""
+    procedure = preference and preference[1].casefold().split()[-1] in PROCEDURE_KEYS
+    source = preference[2] if preference else text
+    # Keep indexes aligned so literal arguments can be read from the original utterance.
+    unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
+    boundaries = list(CLAUSE_START.finditer(unquoted))
+    # The value itself may begin with a descriptive noun. Its type is checked
+    # against NOUN_MODIFIER before it can exempt any subsequent boundary.
+    noun_start = 0 if preference else None
+    for index, clause in enumerate(boundaries):
+        link = clause["link"].strip().casefold()
+        if clause["prefix"] or (link not in LIST_SEPARATORS and link != "next"):
+            noun_start = None
+        tail = unquoted[clause.end():]
+        end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
+        phrase = source[clause.end():end].strip()
+        if phrase.casefold().rstrip(".!?") in LIST_PREFERENCES:
+            return True
+        # Reuse the standalone playback grammar, including its exclusions for document searches.
+        if music({}, phrase) or (end != len(source) and music({}, source[clause.end():])):
+            return True
+        action = FOLLOW_UP.match(tail)
+        if not action:
+            continue
+        # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
+        # still introduces an action, and later clauses are always inspected separately.
+        if link in LIST_SEPARATORS and not clause["prefix"]:
+            # A delimiter may occur within a modifier (“collecting for next year”).
+            # The uncut noun can be valid while a later request still needs handling:
+            # every boundary gets its own turn in this loop.
+            if NOUN_PHRASE.fullmatch(phrase) or NOUN_PHRASE.fullmatch(tail.strip()):
+                noun_start = clause.end()
+                continue
+        # Keep the whole accepted noun across connectors within its modifier
+        # (“with friends and family at the next book fair in town”).
+        if link == "next" and noun_start is not None and BOOK_EVENT_NAME.fullmatch(phrase):
+            if NOUN_MODIFIER.fullmatch(unquoted[noun_start:clause.start()].strip()):
+                continue
+        # A sequence inside an explicitly named procedure can describe a summary step.
+        # Direct requests, including a later action in the same value, still need clarification.
+        if procedure and action["summary"] and not clause["prefix"] and link in {"then", "and then"}:
+            continue
+        return True
+    return False
+
+
 def command(state, text):
     clean = text.strip()
+    prefs = state.get("preferences",{})
+    if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I):
+        forget = FORGET.fullmatch(clean)
+        known_key = forget and forget[1].strip().casefold() in prefs
+        if not known_key and has_preference_followup(clean, SAVE.fullmatch(clean)):
+            if forget:
+                return ("I couldn’t match that to a saved preference. "
+                        "Please tell me the preference and the other request separately.")
+            return ("Please tell me the preference and the other request separately. "
+                    "If the whole phrase is the value you want saved, put it in quotation marks.")
     suggestion = learn(state,clean)
     if suggestion is not None:
         return suggestion
     short = clean.casefold().rstrip(".!?")
-    prefs = state.get("preferences",{})
-    if short in {"what do you remember about me","show my preferences","show my saved preferences"}:
+    if short in LIST_PREFERENCES:
         return ("Saved preferences:\n"+"\n".join(f"{k}: {v}" for k,v in sorted(prefs.items()))
                 if prefs else "You have no saved preferences. Try “Remember my focus music is instrumental jazz.”")
     if match := SAVE.fullmatch(clean):

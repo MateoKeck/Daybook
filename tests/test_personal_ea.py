@@ -55,18 +55,182 @@ class PersonalEATests(unittest.TestCase):
         self.assertIsNone(personal_context.music({},"Find my meeting notes and then email them"))
         self.assertEqual(self.rt.get("main")["status"],"ready")
 
+    def test_compound_preference_does_not_hide_the_other_request(self):
+        self.ask("Remember my writing style is concise and friendly.")
+        self.ask("Remember my email style is clear and text-free.")
+        self.ask('Remember my favorite quote is "Hello, send my love to Alex."')
+        self.assertIn("remember",self.ask("Remember my presentation style is explain the problem then show the examples"))
+        self.assertIn("remember",self.ask("Remember my hobbies are cooking and open water swimming"))
+        self.assertIn("remember",self.ask("Remember my layout is explain the problem then show the calendar layout"))
+        self.assertIn("remember",self.ask("Remember my editing workflow is draft the text then summarize the social draft for LinkedIn"))
+        self.assertIn("remember",self.ask("Remember my meeting workflow is draft the text then summarize the meeting note Rehearsal"))
+        self.assertIn("remember",self.ask("Remember my editing process is draft the text then summarize the social draft for LinkedIn"))
+        for text in (
+            "Remember my focus music is jazz and send my notes to Alex",
+            "Forget my writing style and then email my notes",
+            "Remember my city is Seattle; book a dinner reservation",
+            "Remember my focus music is jazz and play my focus music on Spotify",
+            "Remember my focus music is jazz, then play my focus music on Spotify",
+            "Remember my focus music is jazz then play my focus music on Spotify",
+            "Remember my city is Seattle and show my meeting notes",
+            "Remember my city is Seattle and read Granola note not_12345678901234",
+            "Remember my city is Seattle and show my latest Granola notes",
+            'Remember my city is "Seattle and then book a table',
+            "Remember my city is Seattle. Send my notes to Alex",
+            "Remember my city is Seattle and also send my notes to Alex",
+            "Remember my city is Seattle and can you send my notes to Alex",
+            "Remember my city is Seattle and will you send my notes to Alex",
+            "Remember my city is Seattle and summarize meeting note Rehearsal",
+            "Remember my city is Seattle and summarize social draft LinkedIn",
+            "Remember my editing workflow is draft the text then summarize the social draft for LinkedIn and send my notes",
+            "Remember my editing workflow is draft then summarize the social draft for LinkedIn (and send my notes to Alex)",
+            'Remember my favorite quote is "Hello, send my love to Alex.", then play jazz',
+            'Remember my monitor size is 27" and send my notes to Alex',
+        ):
+            with self.subTest(text=text):
+                answer=self.ask(text)
+                self.assertIn("separately",answer)
+                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal", "editing process":"draft the text then summarize the social draft for LinkedIn"})
+        self.assertIn("separately",self.rt.voice("main","Remember my city is Paris and then schedule dinner")["spoken"])
+        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal", "editing process":"draft the text then summarize the social draft for LinkedIn"})
+        self.model.assert_not_called()
+
+    def test_preference_keys_and_playback_use_their_own_grammars(self):
+        self.ask("Remember my work and play balance is equal.")
+        self.assertEqual(self.ask("What is my work and play balance?"), "equal")
+        self.ask("Remember my hobbies are reading and book collecting.")
+        self.assertEqual(self.ask("What are my hobbies?"), "reading and book collecting")
+        self.ask("Remember my hobbies are reading and book collecting on weekends.")
+        self.assertEqual(self.ask("What are my hobbies?"), "reading and book collecting on weekends")
+        self.assertIn("separately", self.ask("Remember my hobbies are reading and book collecting on weekends and book a table"))
+        self.ask("Remember my preferred channels are email and text messages.")
+        self.assertEqual(self.ask("What are my preferred channels?"), "email and text messages")
+        self.assertIn("separately", self.ask("Remember my preferred channels are email and text Alex"))
+        for phrase in ("'Respect the artists' and writers' work and send my regards'",
+                       "‘Respect the artists’ and writers’ work and send my regards’",
+                       "‘Respect the artists’ work and send my regards’",
+                       "'Respect the artists' work and send my regards'"):
+            self.ask("Remember my favorite quote is " + phrase)
+            self.assertEqual(self.ask("What is my favorite quote?"), phrase)
+            self.assertIn("separately", self.ask("Remember my favorite quote is " + phrase + " and send my notes"))
+        for command in ("put on my focus music on Spotify", "find my focus music on Spotify",
+                        'put on "jazz"', 'find “music”', "book a dinner reservation",
+                        "show my preferences", "show my saved preferences"):
+            with self.subTest(command=command):
+                self.assertIn("separately", self.ask("Remember my city is Seattle and " + command))
+        self.assertIn("separately", self.ask("Forget my work and play balance and send my notes"))
+        self.assertEqual(self.ask("What is my work and play balance?"), "equal")
+        self.assertIn("Removed", self.ask("Forget my work and play balance"))
+        self.assertIsNone(personal_context.music({}, "find my music notes"))
+        self.assertNotIn("city", self.rt._load("main")["preferences"])
+        self.model.assert_not_called()
+
+    def test_voice_distinguishes_song_titles_from_procedure_steps(self):
+        self.ask("Remember my favorite song is Write Me a Letter.")
+        for link in ("then", "and then"):
+            with self.subTest(link=link):
+                spoken = self.rt.voice("main", f"Remember my favorite song is write me a letter {link} "
+                                       "summarize meeting note Rehearsal")["spoken"]
+                self.assertIn("separately", spoken)
+                self.assertEqual(self.ask("What is my favorite song?"), "Write Me a Letter")
+
+        steps = "collect feedback and then summarize the meeting note Rehearsal"
+        self.ask("Remember my editing process is " + steps)
+        self.assertEqual(self.ask("What is my editing process?"), steps)
+        for extra in (" and send my notes", " (and please send my notes)", "; book dinner"):
+            self.assertIn("separately", self.ask("Remember my editing process is " + steps + extra))
+            self.assertEqual(self.ask("What is my editing process?"), steps)
+        self.assertIn("separately", self.ask("Remember my editing process is draft "
+                                             "then could you summarize the meeting note Rehearsal"))
+        self.assertIn("separately", self.ask("Forget my editing process then summarize meeting note Rehearsal"))
+        literal = '"Write Me a Letter and Then Summarize Meeting Note Rehearsal"'
+        self.ask("Remember my favorite song is " + literal)
+        self.assertEqual(self.ask("What is my favorite song?"), literal)
+        self.assertIsNone(self.rt.get("main")["pending"])
+        self.model.assert_not_called()
+
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
         self.ask("Remember my focus music is Love Is All.")
         self.assertEqual(self.ask("What is my focus music?"),"Love Is All")
         self.assertIsNone(personal_context.music({},"Find my rock climbing meeting notes"))
         self.ask("Remember my focus music is jazz; then email my notes.")
         view=self.rt.turn("main","Play my focus music on Spotify")
-        self.assertNotIn("Hey Siri",view["messages"][-1]["content"])
+        self.assertIn("Love Is All",view["messages"][-1]["content"])
+        self.assertTrue(view["messages"][-1].get("spotify_handoff"))
+        state=self.rt._load("main")
+        state["preferences"]["focus music"]="jazz; then email my notes"
+        self.rt._save(state)
+        view=self.rt.turn("main","Play my focus music on Spotify")
+        self.assertIn("includes another action",view["messages"][-1]["content"])
         self.assertFalse(view["messages"][-1].get("spotify_handoff"))
         body="Teal "*790+"Final decision"
         self.ask("Save a meeting note called Full meeting: "+body)
         self.ask("Summarize meeting note Full meeting")
         self.assertIn("Final decision",str(self.model.call_args.args))
+
+    def test_coordinated_preferences_preserve_modifiers_and_check_each_later_request(self):
+        for link in ("and", "&", "plus"):
+            for noun in ("book collecting", "text messages"):
+                for modifier in ("for next year", "for the next book fair", "for the very next book fair", "for this next book fair",
+                                 "for that next book fair", "at our next book fair", "for the next book fair in town",
+                                 "with friends and family at the next book fair in town"):
+                    value = f"reading {link} {noun} {modifier}"
+                    self.ask("Remember my interests are " + value)
+                    self.assertEqual(self.ask("What are my interests?"), value)
+                    self.assertIn("separately", self.ask("Remember my interests are " + value + " next send my notes"))
+                    self.assertEqual(self.ask("What are my interests?"), value)
+            for action in ("text Alex", "book a table"):
+                self.assertIn("separately", self.ask(f"Remember my city is Paris {link} {action}"))
+        self.model.assert_not_called()
+
+    def test_trailing_preposition_in_title_does_not_consume_a_real_next_request(self):
+        self.ask("Remember my favorite movie is Example Movie.")
+        self.assertIn("separately", self.ask("Remember my favorite movie is Let Me In next book a table"))
+        self.assertEqual(self.ask("What is my favorite movie?"), "Example Movie")
+        for modifier in ("for the fair", "with my family", "for July", "with her"):
+            self.assertIn("separately", self.ask(f"Remember my interests are reading and book collecting {modifier} next book a table"))
+        for value in ("reading and book collecting with her next book club",
+                      "book collecting for the next book fair in town",
+                      "reading and book collecting with friends, colleagues and family at the next book fair in town"):
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+            for followup in (", send my notes", " next book a table"):
+                self.assertIn("separately", self.ask("Remember my interests are " + value + followup))
+                self.assertEqual(self.ask("What are my interests?"), value)
+        for value in ("reading and book clubs", "reading plus book fairs", "reading & book club meetings"):
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+        for action in ("send my notes", "find my focus music on Spotify",
+                       "find my rock and roll playlist on Spotify", "show my saved preferences"):
+            self.assertIn("separately", self.ask("Remember my interests are reading and book collecting with her next " + action))
+        self.model.assert_not_called()
+
+    def test_comma_separates_both_list_items_and_requests(self):
+        for noun in ("book collecting", "text messages", "book clubs"):
+            value = f"reading, {noun}, and hiking"
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+            for action in ("book a table", "text Alex", "please send my notes"):
+                for utterance in (f"reading, {action}, and hiking", value + ", " + action):
+                    self.assertIn("separately", self.ask("Remember my interests are " + utterance))
+                    self.assertEqual(self.ask("What are my interests?"), value)
+        self.assertIsNone(self.rt.get("main")["pending"])
+        self.model.assert_not_called()
+
+    def test_additional_followup_separators_and_unknown_forget(self):
+        self.ask("Remember my city is Seattle.")
+        for separator in (" & ", " - ", " – ", " — ", " plus ", " and after that ",
+                          " after that ", " afterwards ", " next "):
+            with self.subTest(separator=separator):
+                self.assertIn("separately", self.ask("Remember my city is Paris" + separator + "send my notes"))
+                self.assertEqual(self.ask("What is my city?"), "Seattle")
+        for value in ("Tom & Jerry", "rock - jazz"):
+            self.ask("Remember my favorite title is " + value)
+            self.assertEqual(self.ask("What is my favorite title?"), value)
+        answer=self.ask("Forget my unknown style and send my notes")
+        self.assertIn("separately", answer)
+        self.assertNotIn("quotation", answer)
+        self.model.assert_not_called()
 
     def test_music_choice_and_note_selection_use_matching_entries(self):
         for key in ("ambient music","classical music","electronic music","music"):
