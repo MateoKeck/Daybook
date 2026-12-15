@@ -230,3 +230,25 @@ test('a compound shopping request keeps every action while ordinary item lists s
   const request=online.requests.find(r=>r.method==='POST');
   assert.equal(JSON.parse(request.body).text, text);
 });
+
+test('phone shows trusted story links and an official Spotify handoff', async () => {
+  const f=fixture();
+  f.render();
+  await f.deliver('ready',[{role:'assistant',content:'Fixture brief',spotify_handoff:true,news_stories:[
+    {title:'World <story>',url:'https://www.theguardian.com/world/fixture',published:'2040-03-04T18:00:00Z'},
+    {title:'Ignore external link',url:'https://other.invalid/story',published:'2040-03-04T18:00:00Z'}
+  ]}]);
+  assert.match(f.pane.innerHTML,/World &lt;story&gt;/);
+  assert.match(f.pane.innerHTML,/Open Spotify/);
+  assert.doesNotMatch(f.pane.innerHTML,/other\.invalid/);
+});
+
+test('phone routes an explicitly named Mac shortcut when the local model is off', async () => {
+  const f=fixture();
+  f.render();
+  await f.deliver('ready');
+  f.ask('Run my Meeting Setup on my Mac mini');
+  await new Promise(setImmediate);
+  const request=f.requests.find(r=>r.method==='POST');
+  assert.equal(JSON.parse(request.body).text,'Run my Meeting Setup on my Mac mini');
+});

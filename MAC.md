@@ -2,6 +2,8 @@
 
 Run Daybook under your logged-in Mac account. These connections use apps already set up on that Mac. They work from the local Assistant’s **Choose an action** menu with or without Ollama.
 
+For an end-to-end example from iPhone or Watch, see [Run something on your Mac mini](PERSONAL.md#run-something-on-your-mac-mini).
+
 ## Apple Mail
 
 1. Open Mail and check that the account you want to send from is configured as your default outgoing account.

@@ -106,6 +106,27 @@ def definitions():
     return result
 
 
+def directed_shortcut(text, catalog):
+    """Resolve a spoken name against the shortcuts explicitly enabled on this Mac."""
+    match = re.fullmatch(r"(?:please )?run (?:my |the )?(.+?) on my (?:mac(?: mini)?|computer)(?: with input (.+))?[.!]?",
+                         text.strip(),re.I)
+    if not match:
+        return None
+    label = match[1].casefold()
+    choices = []
+    for name, tool in catalog.items():
+        if not name.startswith(PREFIX) or tool.get("available") is False:
+            continue
+        fields = tool["parameters"]["properties"]
+        args = {key:fields[key]["enum"][0] for key in ("shortcut","effect","configuration")}
+        if label not in {args["shortcut"].casefold(),args["shortcut"].casefold()+" shortcut"}:
+            continue
+        if match[2]:
+            args["input"] = match[2]
+        choices.append({"name":name,"arguments":args})
+    return choices[0] if len(choices)==1 else None
+
+
 def _run(argv, input_text, receipt):
     try:
         proc = subprocess.run(argv, input=input_text.encode("utf-8"), stdout=subprocess.DEVNULL,

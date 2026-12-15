@@ -4,6 +4,8 @@ Say **“Siri, Ask Daybook”**, wait for dictation to start, then ask your ques
 
 To call your assistant **Jarvis**, rename the installed shortcut to **Jarvis** in Shortcuts. Say **“Siri, Jarvis”**, pause for dictation, then give the request. The spoken review phrases are still **“Review pending action”** and **“Confirm Daybook”** followed by the code. This uses Siri as the voice trigger.
 
+For **“Hey Jarvis”** phrase training and spoken news or weather, follow [the hands-free iPhone guide](PERSONAL.md#cooking-with-jarvis).
+
 ## Connect the iPhone first
 
 Finish [private phone access](PHONE.md), then send a test request from Assistant on your iPhone. Keep the server awake and running. Explicit requests like “Ask Muse to suggest three dinner ideas” work without a model. Enable the [local model](README.md#start) for open-ended requests. For example, the turn URL for a machine named `my-computer.example-tailnet.ts.net` would be `https://my-computer.example-tailnet.ts.net/api/agent/voice`. Use the actual HTTPS hostname from your setup.

@@ -123,6 +123,10 @@ def messages(history):
             if role == "user":
                 remaining()
             item = {"role": role, "content": message["content"]}
+            if role == "assistant" and message.get("news_stories"):
+                item["news_stories"] = message["news_stories"]
+            if role == "assistant" and message.get("spotify_handoff") is True:
+                item["spotify_handoff"] = True
             visible.append(attach(item) if role == "assistant" else item)
     remaining()
     return visible

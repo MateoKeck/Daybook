@@ -1,0 +1,51 @@
+# Use Daybook as your personal assistant
+
+Your Mac runs Daybook and stores its conversation. Connect your iPhone through the [private phone setup](PHONE.md), then install [Ask Daybook for iPhone and Watch](WATCH.md). Leave the Mac awake and the server running. You can try the built-in requests below without an API key or a model.
+
+## Teach Daybook what matters
+
+1. Say **“Remember my focus music is instrumental jazz.”**
+2. Ask **“What do you remember about me?”** or **“What is my focus music?”**
+3. Change it with **“Remember my focus music is soft piano.”** Remove it with **“Forget my focus music.”**
+
+Daybook stores an explicitly taught preference in the current conversation on the Mac. Your phone and Watch use the same conversation by default. For planning, Daybook provides the local model with up to three saved preferences whose names match your request. An explicit Claude or ChatGPT delegation uses the prompt shown at approval. Removing a preference stops future automatic recall. Previous conversation messages can still contain what you said. Sharing notes and reading an email cannot teach Daybook a new preference.
+
+## Ask for music by mood
+
+Say **“Play my focus music on Spotify”** or **“Play mellow jazz for dinner on Spotify.”** Daybook gives you a Siri phrase, and the phone conversation includes an **Open Spotify** link. For playback in one step say **“Hey Siri, play mellow jazz for dinner on Spotify.”** Install Spotify, sign in, and allow Siri to use it when prompted. The supported music player handles playback. Daybook uses the preference you explicitly saved and needs no Spotify API token or listening history.
+
+[Spotify’s Siri and Watch instructions](https://support.spotify.com/us/article/siri-and-spotify/) · [Spotify Developer Policy, section III](https://developer.spotify.com/personal/documentation/policy)
+
+## Cooking with Jarvis
+
+1. In iPhone Shortcuts, run **Ask Daybook** once while unlocked. Allow dictation and access to the Mac’s private HTTPS address. Test **“What’s the weather and the news?”**
+2. Open **Settings → Accessibility → Vocal Shortcuts → Set Up** or **Add Action**. Choose **Ask Daybook** if it appears, or choose **Siri Request** and enter **Run Ask Daybook**. Train **“Hey Jarvis”** when prompted.
+3. Say **“Hey Jarvis”**, pause for dictation, then **“Tell me the weather and the tech news.”** The trigger is processed on the iPhone. Turn Vocal Shortcuts off in the same menu to stop listening for the trigger.
+4. Also try **“Hey Siri, Ask Daybook.”** This works with Siri’s shortcut-launch feature on iPhone and Apple Watch. Practice once with the screen locked to confirm your device’s Siri and shortcut permissions. Actions that open apps can require an unlock.
+
+The Mac fetches current weather for the Daybook location and up to three dated Guardian headlines from your selected world, US, technology, or business feed. Ask **“What’s the business news?”** to choose a section. The Mac refreshes headlines after five minutes. During an outage it identifies the last successful check and uses earlier results for up to two hours. The phone conversation links to the publisher for each story. A direct voice briefing reads the headlines aloud. These requests use no language model. The hosted preview links to the news site. Live fetches run on your Mac.
+
+[Apple Vocal Shortcuts](https://support.apple.com/guide/iphone/use-vocal-shortcuts-iph7f242ea2c/ios) · [Run shortcuts with Siri](https://support.apple.com/guide/shortcuts/run-shortcuts-with-siri-apd07c25bb38/ios) · [The Guardian’s personal RSS feeds](https://www.theguardian.com/help/feeds)
+
+## Meeting notes and social drafts
+
+- **“Save a meeting note called Product review: We picked the June date. Alex owns the first draft.”**
+- **“Show my meeting notes.”** Then **“Read my meeting note Product review.”**
+- With the local model running, ask **“Use meeting note Product review to propose my next tasks.”**
+- **“Save a social draft called Launch announcement: Here is the text I’m working on.”** Then **“Show my social drafts.”** A saved social draft stays on the Mac.
+
+### Read a Granola summary
+
+Create a personal API key on a supported Granola Business or Enterprise account. Set `DAYBOOK_GRANOLA_API_KEY` in the Mac server’s environment, then restart Daybook. Ask **“Show my latest Granola notes”**. Use the returned ID with **“Read Granola note [ID]”**, or ask your local planner to find and summarize a named recent meeting. Daybook requests the published summary. Transcripts, private scratch notes and attendee details are left out of the tool result. Without a key, dictate or paste selected notes using the local command above. Daybook itself does not record meetings.
+
+[Granola personal API](https://docs.granola.ai/api-reference/list-notes) · [Granola API plan requirements](https://www.granola.ai/blog/granola-api-for-enterprise-audit-api-usage-analytics-and-compliance-archives)
+
+### Schedule with Metricool
+
+On an API-enabled Metricool plan, copy your API token from account settings and the user and brand IDs from the Metricool brand URL. Set `DAYBOOK_METRICOOL_TOKEN`, `DAYBOOK_METRICOOL_USER_ID`, and `DAYBOOK_METRICOOL_BRAND_ID` only on the Mac. Restart Daybook. Ask the local planner to schedule a named social draft, or open **Assistant → Choose an action → Metricool schedule post**. Review the complete text, network, account/brand, and future time with UTC offset. A successful receipt means Metricool accepted the schedule. You can check actual publication in Metricool. A timeout or missing receipt requires checking the scheduler before trying again.
+
+[Metricool API setup, supported plans and scheduler](https://help.metricool.com/basic-guide-for-api-integration-r97af)
+
+## Run something on your Mac mini
+
+Create a Mac shortcut named **Meeting Setup** with just **Open App → Calendar** and register it using the [Mac Shortcuts guide](MAC.md). From your phone or Watch ask **“What can my Mac do?”**, then **“Run my Meeting Setup on my Mac mini.”** Say **“Review pending action.”** Listen for the shortcut name, effect, any input and the one-time code, then repeat the confirmation phrase. Your Mac checks that the configured action still matches the proposal before starting it. A short, single-line input can be reviewed aloud. Longer inputs use the phone review screen. macOS may ask for permission on first use. Calendar opens on the Mac running Daybook.
