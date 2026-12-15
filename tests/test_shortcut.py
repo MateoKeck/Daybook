@@ -31,5 +31,5 @@ class ShortcutTest(unittest.TestCase):
         post=actions[0]["WFWorkflowActionParameters"]
         fields=post["WFJSONValues"]["Value"]["WFDictionaryFieldValueItems"]
         text=next(row["WFValue"]["Value"] for row in fields if row["WFKey"]["Value"]["string"]=="text")
-        self.assertEqual(kitchen_brief.intent(text["string"]),({"weather","news"},"world"))
+        self.assertEqual(kitchen_brief.intent(text["string"]),({"weather","news"},("world",)))
         self.assertNotIn("attachmentsByRange",text)

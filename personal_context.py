@@ -41,13 +41,15 @@ def music(state, text):
         return None
     phrase = match[1].strip()
     if re.search(r"\b(?:my|vibe|mood)\b",phrase,re.I):
-        choices = relevant(state,phrase)
-        if choices:
-            # Match a music preference only. Ordinary private notes never enter a Siri phrase.
-            for key, value in choices.items():
-                if words(key) & {"music","playlist"} and (words(key)-{"music","playlist","favorite"}) <= words(phrase):
-                    phrase = value
-                    break
+        terms = words(phrase)
+        music_terms = {"music", "playlist"}
+        matches = []
+        for key, value in state.get("preferences",{}).items():
+            key_terms = words(key)
+            if key_terms & music_terms and key_terms & terms and key_terms - music_terms - {"favorite"} <= terms:
+                matches.append((len(key_terms & terms),key,value))
+        if matches:
+            phrase = min(matches,key=lambda entry:(-entry[0],entry[1]))[2]
     if EXTRA_ACTION.search(phrase):
         return "Your saved music choice includes another action. Name a mood, song, or playlist."
     return "Say to Siri: “Hey Siri, play " + phrase + " on Spotify.”"
@@ -131,8 +133,9 @@ def command(state, text):
         titles = [e["title"] for e in entries if e["kind"]==LIST[short]]
         return "\n".join(titles) if titles else "No saved "+LIST[short]+"s."
     if match := READ.fullmatch(clean):
-        kind,title = match[1].casefold(),match[2].strip().rstrip(".!?").casefold()
-        found = next((e for e in entries if e["kind"]==kind and e["title"].casefold()==title),None)
+        kind,title = match[1].casefold(),match[2].strip().casefold()
+        by_title = {e["title"].casefold():e for e in entries if e["kind"]==kind}
+        found = by_title.get(title) or by_title.get(title.rstrip(".!?"))
         if found:
             return found["text"]
         if re.search(r"\b(?:and|then|summarize|extract)\b",title,re.I):
@@ -147,8 +150,11 @@ def context(state, text):
     prefs = relevant(state,text)
     if prefs:
         data["saved_preferences"] = prefs
-    for entry in state.get("personal_entries",[]):
-        if entry["kind"] in text.casefold() and entry["title"].casefold() in text.casefold():
+    request = text.casefold()
+    entries = sorted(state.get("personal_entries",[]),key=lambda entry:len(entry["title"]),reverse=True)
+    for entry in entries:
+        title = re.escape(entry["title"].casefold())
+        if entry["kind"] in request and re.search(r"(?<!\w)" + title + r"(?!\w)",request):
             data["selected_notebook_entry"] = entry.copy()
             break
     return data

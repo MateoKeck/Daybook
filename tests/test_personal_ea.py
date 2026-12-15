@@ -68,6 +68,36 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Summarize meeting note Full meeting")
         self.assertIn("Final decision",str(self.model.call_args.args))
 
+    def test_music_choice_and_note_selection_use_matching_entries(self):
+        for key in ("ambient music","classical music","electronic music","music"):
+            self.ask(f"Remember my {key} is fixture {key}.")
+        self.assertIn("play fixture music on Spotify",self.ask("Play my music on Spotify"))
+        for title in ("Planning","Planning review","Release","Release!"):
+            self.ask(f"Save a meeting note called {title}: Contents of {title}")
+        self.assertEqual(self.ask("Read my meeting note Release!"),"Contents of Release!")
+        self.assertEqual(self.ask("Read my meeting note Planning."),"Contents of Planning")
+        self.ask("Summarize meeting note Planning review.")
+        self.assertIn("Contents of Planning review",str(self.model.call_args.args[0]))
+        self.assertNotIn("selected_notebook_entry",str(personal_context.context(
+            self.rt._load("main"),"Summarize meeting note PrePlanning")))
+
+    def test_briefing_recovers_from_an_unavailable_provider(self):
+        with patch("day_tools.forecast",return_value={"status":"available","current":{"temperature":42}}):
+            answer=self.rt.turn("main","What is the weather?")
+            self.assertIn("couldn’t verify",answer["messages"][-1]["content"])
+            self.assertEqual(answer["status"],"ready")
+        with patch("kitchen_brief.briefing",side_effect=RuntimeError("fixture failure")):
+            self.assertIn("couldn’t",self.ask("Give me the news"))
+        self.assertEqual(self.rt.get("main")["status"],"ready")
+        self.assertIn("remember",self.ask("Remember my focus music is piano."))
+
+    def test_topic_briefing_preserves_each_requested_section(self):
+        with patch("kitchen_brief.headlines",side_effect=lambda topic: (topic+" headlines",[])) as feeds:
+            answer=self.ask("Technology current events and business news and tech headlines.")
+            self.assertEqual(answer,"technology headlines business headlines")
+            self.assertEqual([c.args[0] for c in feeds.call_args_list],["technology","business"])
+        self.model.assert_not_called()
+
     def test_repeated_preferences_require_a_separate_owner_confirmation(self):
         statement="I prefer soft piano for focus music."
         self.ask(statement)
@@ -182,5 +212,5 @@ class PersonalEATests(unittest.TestCase):
             self.assertIn("couldn’t verify",self.ask("What’s the news?"))
             self.model.assert_not_called()
             self.assertIsNone(kitchen_brief.intent("What's the news and then email it to someone?"))
-            self.assertEqual(kitchen_brief.intent("Catch me up on the top international headlines."),({"news"},"world"))
-            self.assertEqual(kitchen_brief.intent("Brief me on the tech news."),({"news"},"technology"))
+            self.assertEqual(kitchen_brief.intent("Catch me up on the top international headlines."),({"news"},("world",)))
+            self.assertEqual(kitchen_brief.intent("Brief me on the tech news."),({"news"},("technology",)))

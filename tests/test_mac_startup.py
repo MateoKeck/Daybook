@@ -32,6 +32,34 @@ class MacStartupTests(unittest.TestCase):
             self.assertFalse(job.exists())
             self.assertTrue(config.exists())
 
+    def test_changed_python_can_remove_only_this_checkout_service(self):
+        with tempfile.TemporaryDirectory() as directory, patch("mac_startup.Path.home",return_value=Path(directory)),patch("mac_startup.launch") as launch:
+            launch.return_value=Mock(returncode=1)
+            with patch("mac_startup.sys.executable","/fixture/python-old"):
+                mac_startup.manage("install")
+            job=Path(launch.call_args.args[0][2])
+            original=job.read_bytes()
+            other=plistlib.loads(original)
+            other["ProgramArguments"][1]="/fixture/other/mac_startup.py"
+            job.write_bytes(plistlib.dumps(other))
+            with self.assertRaises(ValueError):
+                mac_startup.manage("uninstall")
+            self.assertTrue(job.exists())
+            job.write_bytes(original)
+            mac_startup.manage("uninstall")
+            self.assertFalse(job.exists())
+
+    def test_failed_write_leaves_install_retryable(self):
+        with tempfile.TemporaryDirectory() as directory, patch("mac_startup.Path.home",return_value=Path(directory)),patch("mac_startup.launch") as launch:
+            destination=Path(directory)/"Library"/"LaunchAgents"
+            with patch("mac_startup.os.link",side_effect=OSError("fixture disk error")),self.assertRaises(OSError):
+                mac_startup.manage("install")
+            self.assertEqual(list(destination.iterdir()),[])
+            launch.assert_not_called()
+            launch.return_value=Mock(returncode=1)
+            mac_startup.manage("install")
+            self.assertTrue(Path(launch.call_args.args[0][2]).is_file())
+
     def test_run_passes_only_configured_values_to_the_daybook_server(self):
         with tempfile.TemporaryDirectory() as directory, patch("mac_startup.Path.home",return_value=Path(directory)):
             config=mac_startup.config_path()

@@ -23,18 +23,20 @@ def intent(text):
         return None
     parts = re.split(r"(?:\s*,\s*(?:and\s+)?|\s+and\s+)",text.removeprefix("hey jarvis, ").removeprefix("hey jarvis "))
     kinds=set()
-    topic="world"
+    topics=[]
     for part in parts:
         if re.fullmatch(PREFIX+NEWS,part):
             kinds.add("news")
-            match=re.search(r"\b(world|international|us|u\.s\.|business|tech(?:nology)?)(?= (?:news|headlines))",part)
-            if match:
-                topic={"u.s.":"us","tech":"technology","international":"world"}.get(match[1],match[1])
+            match=re.search(r"\b(world|international|us|u\.s\.|business|tech(?:nology)?)(?= (?:news|headlines|current events))",part)
+            name=match[1] if match else "world"
+            topic={"u.s.":"us","tech":"technology","international":"world"}.get(name,name)
+            if topic not in topics:
+                topics.append(topic)
         elif re.fullmatch(PREFIX+WEATHER,part):
             kinds.add("weather")
         else:
             return None
-    return kinds,topic
+    return kinds,tuple(topics)
 
 
 def story_url(url):
@@ -103,7 +105,7 @@ def weather():
     try:
         data=forecast({})
         obs=data.get("current") or {}
-        if data.get("status")=="available" and (obs.get("condition") or obs.get("temperature") is not None):
+        if data.get("status")=="available" and data.get("city") and (obs.get("condition") or obs.get("temperature") is not None):
             value=obs.get("temperature")
             detail=obs.get("condition") or ""
             if value is not None:
@@ -115,12 +117,14 @@ def weather():
 
 
 def briefing(request):
-    kinds,topic=request
+    kinds,topics=request
     lines=[]
     stories=[]
     if "weather" in kinds:
         lines.append(weather())
-    if "news" in kinds:
-        spoken,stories=headlines(topic)
+    for topic in topics:
+        spoken,section=headlines(topic)
         lines.append(spoken)
+        stories.extend(section)
+    stories=list({story["url"]:story for story in stories}.values())
     return {"content":" ".join(lines),"news_stories":stories}

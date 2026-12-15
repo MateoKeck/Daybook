@@ -60,7 +60,7 @@ First run Daybook normally, test the iPhone connection, and stop the foreground 
    }
    ```
 
-3. On the Mac mini run `python3 mac_startup.py install` and then `python3 mac_startup.py status`. Open your private Daybook URL on the phone. Repeating the install command restarts the service after settings or application changes.
+3. On the Mac mini run `python3 mac_startup.py install` and then `python3 mac_startup.py status`. Open your private Daybook URL on the phone. Repeating the install command restarts the service after settings or application changes. If you change Python interpreters, run the uninstall and install commands from the same checkout to register the new interpreter.
 4. Keep the Mac awake and signed in. On a Mac desktop, check **System Settings → Energy → Prevent automatic sleeping when the display is off**. This user service starts after login. FileVault or a restart can require someone to unlock and sign in first. Ollama and Tailscale must also be running for the features that use them.
 5. To remove only the background service, run `python3 mac_startup.py uninstall`. Your Daybook workspace and connection settings stay in your account.
 

@@ -461,7 +461,11 @@ class AgentRuntime:
             briefing = kitchen_brief.intent(last_user["content"])
             if briefing:
                 last_user["personal_control"] = True
-                s["history"].append({"role":"assistant","personal_control":True,**kitchen_brief.briefing(briefing)})
+                try:
+                    report = kitchen_brief.briefing(briefing)
+                except Exception:
+                    report = {"content":"I couldn’t finish the briefing. You can ask again.", "news_stories":[]}
+                s["history"].append({"role":"assistant","personal_control":True,**report})
                 s.update(status="ready",detail="",preauth=None,manual=False)
                 self._save(s)
                 return

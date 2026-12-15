@@ -336,11 +336,13 @@ window.DaybookExtra = (() => {
     const music=musicRequest && musicSearch && /\b(?:music|playlist|spotify|jazz|lo-fi|lofi|hip hop|rock|pop|classical|instrumental|songs|beats)\b/i.test(text) && text.length<=200 && !/[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b/i.test(text);
     const kitchen=/\b(?:news|headlines|current events|weather)\b/i.test(text) && /^(?:hey jarvis|please |what|catch me up on|brief me on|tell me|give me|read|show me|(?:the |world |us |tech(?:nology)? |business )?(?:news|headlines|weather|current events))/i.test(text);
     if(!hasTools() && kitchen && /\b(?:news|headlines|current events)\b/i.test(text)){
-      composerText='';reply('Open your Mac-backed Assistant for a dated spoken briefing. You can read the latest headlines at https://www.theguardian.com/world.');render('assistant');return;
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('Open your Mac-backed Assistant for a dated spoken briefing. You can read the latest headlines at https://www.theguardian.com/world.');render('assistant');return;
     }
     if(hasTools() && (/^(?:what can my (?:mac(?: mini)?|computer) do|(?:please )?run .+ on my (?:mac(?: mini)?|computer))\b/i.test(text) || kitchen || personalCommand || music || /^(?:(?:show|list)(?: me)? (?:my )?(?:latest |recent )?granola notes|read granola note )/i.test(text))){await sendAgent(text);return;}
     if(!hasTools() && music){
-      composerText='';history().push({role:'user',text,time:new Date().toISOString()});
+      composerText='';history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
       reply('Say to Siri: “Hey Siri, play '+musicRequest[1].trim()+' on Spotify.”',{spotify_handoff:true});render('assistant');return;
     }
     const addressed=addressedRequest(text);
@@ -401,6 +403,9 @@ window.DaybookExtra = (() => {
       }
       const scope=/\bwork\b/i.test(text)?'Work':'Personal';
       if(['task','reminder'].includes(parsed.intent)) {
+        if(/\b(?:do not|don['’]t|never|without)\s+(?:sav(?:e|ing)|add(?:ing)?|creat(?:e|ing)|record(?:ing)?)\b/i.test(text)){
+          reply('I’ll leave that unsaved.');return;
+        }
         const date=parsed.date||day(), time=parsed.time||'';
         list('tasks').push({id:uid(),title:parsed.title||text,date,scope,done:false,time,kind:parsed.intent});saved();
         reply((parsed.intent==='reminder'?'Reminder':'Task')+' added for '+date+(time?' at '+time:'')+' · '+(parsed.title||text));return;

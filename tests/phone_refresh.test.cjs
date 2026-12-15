@@ -333,10 +333,33 @@ test('phone routes an explicitly named Mac shortcut when the local model is off'
   const f=fixture();
   f.render();
   await f.deliver('ready');
+  f.status.assistant={enabled:false};
   f.ask('Run my Meeting Setup on my Mac mini');
   await new Promise(setImmediate);
   const request=f.requests.find(r=>r.method==='POST');
+  assert.equal(request.route,'/api/agent/turn');
   assert.equal(JSON.parse(request.body).text,'Run my Meeting Setup on my Mac mini');
+});
+
+test('hosted task capture respects an explicit request to leave it unsaved', async () => {
+  const f=fixture();
+  f.status.backend=false;
+  f.ask('Add a task to buy milk but do not save it yet');
+  await new Promise(setImmediate);
+  f.render();
+  assert.match(f.pane.innerHTML,/I’ll leave that unsaved/);
+  assert.doesNotMatch(f.pane.innerHTML,/Task added/);
+});
+
+test('hosted news keeps the question and response in the same conversation', async () => {
+  const f=fixture();
+  f.status.backend=false;
+  f.ask('What is the news?');
+  await new Promise(setImmediate);
+  f.render();
+  const question=f.pane.innerHTML.indexOf('What is the news?');
+  assert.ok(question>=0);
+  assert.ok(f.pane.innerHTML.indexOf('Open your Mac-backed Assistant for a dated spoken briefing')>question);
 });
 
 test('finding rock climbing notes in the hosted edition never offers Spotify', async () => {
