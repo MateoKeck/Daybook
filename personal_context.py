@@ -5,7 +5,12 @@ from time import time
 KEY = r"[\w][\w '\-]{0,47}"
 SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
-QUOTED_TEXT = re.compile(r'''(?<!\S)"[^"]*"|“[^”]*”|(?<!\S)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''')
+QUOTED_TEXT = re.compile(
+    r'''(?<!\S)"[^"]*"|“[^”]*”|(?<!\S)['‘](?!\d)'''
+    r"(?:[^'‘’\n]|(?<=\w)['’](?=\w)|(?<=s)['’](?=\s+(?!(?:and|then|also)\b)\w))*"
+    r"['’](?=\s|[.,!?:;]|$)", re.I)
+NOUN_PHRASE = re.compile(
+    r"(?:book collecting|text messages?)(?:\s+(?:on|in|with|after|before|during|for|from|at|by|about)\s+.+)?[.!?]*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+then\s+|\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)"
@@ -127,7 +132,7 @@ def has_preference_followup(text, preference):
         # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
-        if link == "and" and not clause["prefix"] and re.match(r"book collecting\b", phrase, re.I):
+        if link == "and" and not clause["prefix"] and NOUN_PHRASE.fullmatch(phrase):
             continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.

@@ -103,6 +103,14 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Remember my hobbies are reading and book collecting on weekends.")
         self.assertEqual(self.ask("What are my hobbies?"), "reading and book collecting on weekends")
         self.assertIn("separately", self.ask("Remember my hobbies are reading and book collecting on weekends and book a table"))
+        self.ask("Remember my preferred channels are email and text messages.")
+        self.assertEqual(self.ask("What are my preferred channels?"), "email and text messages")
+        self.assertIn("separately", self.ask("Remember my preferred channels are email and text Alex"))
+        for phrase in ("‘Respect the artists’ work and send my regards’",
+                       "'Respect the artists' work and send my regards'"):
+            self.ask("Remember my favorite quote is " + phrase)
+            self.assertEqual(self.ask("What is my favorite quote?"), phrase)
+            self.assertIn("separately", self.ask("Remember my favorite quote is " + phrase + " and send my notes"))
         for command in ("put on my focus music on Spotify", "find my focus music on Spotify",
                         'put on "jazz"', 'find “music”', "book a dinner reservation"):
             with self.subTest(command=command):
