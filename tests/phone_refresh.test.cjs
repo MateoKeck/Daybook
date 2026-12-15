@@ -300,3 +300,11 @@ test('a delayed import only removes its own draft after another draft is dismiss
   assert.equal(calls,1);
   assert.deepEqual(drafts.map(d=>d.id),['last']);
 });
+
+test('a rejected follow edit refreshes the list and asks to reopen the updated item', async () => {
+  const f=fixture();
+  let refreshes=0;
+  const follow=f.followFactory({refresh:async()=>{refreshes++;},api:async()=>{throw Error('Item changed.');}});
+  await assert.rejects(follow.act('follow-close','goal',[{id:'goal',revision:1}]), /Item changed.*Reopen/);
+  assert.equal(refreshes,1);
+});

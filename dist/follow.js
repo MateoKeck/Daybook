@@ -78,7 +78,12 @@ window.DaybookFollow = (() => {
       const item=items.find(i=>i.id===id);
       if(!item)return;
       const edit=async(name,values={})=>{
-        await api('agent/follow','POST',{id,revision:item.revision,action:name,...values});
+        try {
+          await api('agent/follow','POST',{id,revision:item.revision,action:name,...values});
+        } catch(error) {
+          await refresh();
+          throw Error(error.message+' Reopen the current item before retrying.');
+        }
         await refresh();
       };
       if(action==='follow-view'){
