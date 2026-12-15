@@ -63,6 +63,7 @@ class PersonalEATests(unittest.TestCase):
             "Forget my writing style and then email my notes",
             "Remember my city is Seattle; book a dinner reservation",
             "Remember my focus music is jazz and play my focus music on Spotify",
+            "Remember my focus music is jazz, then play my focus music on Spotify",
             "Remember my city is Seattle and show my meeting notes",
         ):
             with self.subTest(text=text):
