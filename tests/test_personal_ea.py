@@ -74,6 +74,7 @@ class PersonalEATests(unittest.TestCase):
             "Remember my city is Seattle. Send my notes to Alex",
             "Remember my city is Seattle and also send my notes to Alex",
             "Remember my city is Seattle and can you send my notes to Alex",
+            "Remember my city is Seattle and will you send my notes to Alex",
             'Remember my favorite quote is "Hello, send my love to Alex.", then play jazz',
             'Remember my monitor size is 27" and send my notes to Alex',
         ):
