@@ -128,6 +128,20 @@ class CalendarReviewRequired(ValueError):
     """The provider rejected a stale change before modifying the event."""
 
 
+def _apple_version(component):
+    # The canonical VEVENT includes location, guest addresses and their parameters.
+    return hashlib.sha256(component.to_ical()).hexdigest()
+
+
+def _lookup_apple_event(cal, uid):
+    from caldav.lib.error import NotFoundError
+
+    try:
+        return cal.event_by_uid(uid)
+    except NotFoundError as exc:
+        raise CalendarReviewRequired("The iCloud event changed. Review its current details.") from exc
+
+
 def _apple_event(component, *, include_invitees=False):
     start, end = component.start, component.end
     recurrence = component.get("RECURRENCE-ID")
@@ -140,11 +154,8 @@ def _apple_event(component, *, include_invitees=False):
         if not isinstance(attendees, list):
             attendees = [attendees]
         guests["invitees"] = [str(a.params.get("CN") or str(a).removeprefix("mailto:")) for a in attendees]
-        # Compare the displayed occurrence again when applying a reviewed move.
-        version = [uid, str(component.get("SUMMARY", "")), start.isoformat(), end.isoformat(),
-                   sorted((a.to_ical().hex(), str(a.params.get("CN") or "")) for a in attendees), str(component.get("SEQUENCE", ""))]
-        guests["etag"] = hashlib.sha256(json.dumps(version).encode()).hexdigest()
-    return {**guests, "id": event_id, "title": str(component.get("SUMMARY") or "Busy"),
+    return {**guests, "etag": _apple_version(component), "id": event_id,
+            "title": str(component.get("SUMMARY") or "Busy"),
             "start": start.isoformat(), "end": end.isoformat(),
             "allDay": not isinstance(start, datetime), "provider": "apple",
             "calendar": "apple", "scope": _scope("apple"), "readOnly": recurring,
@@ -209,6 +220,9 @@ def _google_apply(op, data):
 
 
 def _apple_apply(op, data):
+    tag = data.get("etag")
+    if op in {"update", "delete"} and not (isinstance(tag, str) and re.fullmatch(r"[0-9a-f]{64}", tag)):
+        raise CalendarReviewRequired("Read the iCloud event again and review its current version.")
     with _apple_calendar() as cal:
         if op == "create":
             start, end = _times(data)
@@ -216,7 +230,7 @@ def _apple_apply(op, data):
                                   dtstart=start, dtend=end, location=data.get("location", ""),
                                   no_overwrite=True)
             return _apple_event(item.component)
-        item = cal.event_by_uid(data["id"])
+        item = _lookup_apple_event(cal, data["id"])
         # Read data and the strong DAV ETag together. The digest checks the
         # user's preview; If-Match covers the race between this GET and write.
         resource = str(item.url)
@@ -232,8 +246,7 @@ def _apple_apply(op, data):
         parts = item.icalendar_instance.walk("VEVENT")
         if len(parts) != 1 or any(key in parts[0] for key in ("RRULE", "RDATE", "RECURRENCE-ID")):
             raise ValueError("Edit individual iCloud recurring events in Apple Calendar.")
-        if (str(parts[0].get("UID")) != data["id"] or
-                data.get("etag") and _apple_event(parts[0], include_invitees=True)["etag"] != data["etag"]):
+        if str(parts[0].get("UID")) != data["id"] or _apple_version(parts[0]) != data["etag"]:
             raise CalendarReviewRequired("The iCloud event changed. Review its current details.")
         headers = {"If-Match": dav_etag}
         comp = parts[0]

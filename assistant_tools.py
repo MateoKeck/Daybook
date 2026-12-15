@@ -29,6 +29,7 @@ EMAIL = {**TEXT, "maxLength": 254, "description": "One email address without a d
 EVENT = {"calendar": CAL, "title": TEXT, "start": {**TEXT, "maxLength": 64},
          "end": {**TEXT, "maxLength": 64}, "allDay": {"type": "boolean"}, "location": TEXT}
 EVENT_ID = {**TEXT, "maxLength": 4096}
+EVENT_VERSION = {**TEXT, "description": "Copy the etag from calendar_events for this event. Required for iCloud changes."}
 CONTENT = {"type": "string", "maxLength": FILE_LIMIT}
 MAIL = {"to": EMAIL, "subject": {**TEXT, "maxLength": 250}, "body": {**TEXT, "maxLength": 12000}}
 
@@ -54,9 +55,9 @@ _CORE = [
     _tool("calendar_create", "Create an event. Include UTC offsets for timed events and an exclusive end date for all-day events.",
           EVENT, ("calendar", "title", "start", "end"), True),
     _tool("calendar_update", "Edit a selected event, preserving fields you did not intend to change.",
-          {**EVENT, "id": EVENT_ID, "etag": TEXT}, ("calendar", "id", "title", "start", "end"), True),
+          {**EVENT, "id": EVENT_ID, "etag": EVENT_VERSION}, ("calendar", "id", "title", "start", "end"), True),
     _tool("calendar_delete", "Delete the selected calendar event.",
-          {"calendar": CAL, "id": EVENT_ID, "etag": TEXT}, ("calendar", "id"), True),
+          {"calendar": CAL, "id": EVENT_ID, "etag": EVENT_VERSION}, ("calendar", "id"), True),
     _tool("tasks_list", "Read shared workspace tasks, optionally filtering by due date and completion.",
           {"date": DATE, "done": {"type": "boolean"}, "scope": SCOPE}),
     _tool("task_create", "Add a task or timed reminder to the shared workspace.",
@@ -152,6 +153,9 @@ def definitions():
             ready = tool["available"]
             reason = tool.get("availability_reason", reason if ready else "Unavailable.")
         tool.update(available=ready, availability_reason=reason)
+        if tool["name"] in {"calendar_update", "calendar_delete"}:
+            tool["parameters"].update({"if": {"properties": {"calendar": {"const": "apple"}}},
+                                       "then": {"required": ["etag"]}})
         if tool["name"].startswith("calendar_") and "calendar" in tool["parameters"]["properties"] and calendars:
             tool["parameters"]["properties"]["calendar"]["enum"] = list(calendars)
         tool["description"] += " " + ("" if ready else "Unavailable: ") + reason
@@ -191,7 +195,10 @@ def _calendar(name, args):
     tag = args.get("etag", "")
     if any(ord(c) < 32 or ord(c) > 126 for c in tag):
         raise ValueError("Calendar version contains invalid characters.")
-    return calendar_api.apply_action({**args, "operation": name.removeprefix("calendar_")})
+    try:
+        return calendar_api.apply_action({**args, "operation": name.removeprefix("calendar_")})
+    except calendar_api.CalendarReviewRequired as exc:
+        return {"status": "failed", "error": str(exc)}
 
 
 def _queue():

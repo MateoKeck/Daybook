@@ -1,5 +1,5 @@
 """Optional browser rehearsal. All network traffic, speech, and events are fixtures."""
-from datetime import datetime, timezone
+from importlib.util import find_spec
 import json
 import os
 from pathlib import Path
@@ -28,44 +28,69 @@ class CalendarGuestTests(unittest.TestCase):
         self.assertEqual(calendar_api._google_event(event, include_invitees=True)["invitees"], ["Fixture Guest"])
         self.assertNotIn("invitees", calendar_api._google_event({**event, "attendeesOmitted": True}, include_invitees=True))
 
-    def test_apple_rechecks_reviewed_version_before_saving(self):
-        class Component(dict):
-            start = datetime(2030, 12, 2, 10, tzinfo=timezone.utc)
-            end = datetime(2030, 12, 2, 11, tzinfo=timezone.utc)
-        component = Component(UID="fixture", SUMMARY="Original")
-        guest = MagicMock()
-        guest.params = {"CN":"Guest One"}
-        guest.to_ical.return_value = b"mailto:guest@example.invalid"
-        component["ATTENDEE"] = guest
-        original = calendar_api._apple_event(component, include_invitees=True)
-        self.assertEqual(original["etag"], calendar_api._apple_event(component, include_invitees=True)["etag"])
-        guest.params["CN"] = "Guest Two"
-        self.assertNotEqual(original["etag"], calendar_api._apple_event(component, include_invitees=True)["etag"])
-        self.assertNotIn("etag", calendar_api._apple_event(component))
+    @unittest.skipUnless(find_spec("caldav"), "Install calendar dependencies for the CalDAV reader rehearsal")
+    def test_apple_version_is_private_stable_and_covers_the_complete_event(self):
+        from caldav import Event
+        from caldav.lib.error import NotFoundError
+
+        ics = ("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Daybook//EN\r\nBEGIN:VEVENT\r\n"
+               "UID:fixture\r\nDTSTART:20301202T180000Z\r\nDTEND:20301202T190000Z\r\nSUMMARY:Original\r\n"
+               "LOCATION:Room A\r\nATTENDEE;CN=Guest One:mailto:guest@example.invalid\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n")
+        item = Event(url="https://fixture.invalid/calendar/fixture.ics", data=ics)
+        original = calendar_api._apple_event(item.component)
+        self.assertNotIn("invitees", original)
+        self.assertEqual(original["etag"], calendar_api._apple_event(item.component, include_invitees=True)["etag"])
         with patch.object(calendar_api, "_apple_calendar") as calendar:
             cal = calendar.return_value.__enter__.return_value
-            cal.client.request.return_value = SimpleNamespace(status=200, headers={"ETag":'"v1"'}, raw="fixture")
-            item = cal.event_by_uid.return_value
-            item.icalendar_instance.walk.return_value = [component]
-            with self.assertRaisesRegex(ValueError, "changed"):
-                calendar_api._apple_apply("update", original)
-            self.assertEqual(cal.client.request.call_count, 1)
-            item.save.assert_not_called()
+            cal.event_by_uid.return_value = item
+            for old, new in (("Room A", "Room B"), ("Guest One", "Guest Two")):
+                cal.client.request.reset_mock()
+                cal.client.request.return_value = SimpleNamespace(status=200, headers={"ETag":'"v1"'}, raw=ics.replace(old, new))
+                with self.assertRaisesRegex(calendar_api.CalendarReviewRequired, "changed"):
+                    calendar_api._apple_apply("update", original)
+                self.assertEqual(cal.client.request.call_count, 1)
+            cal.client.request.reset_mock()
+            cal.event_by_uid.side_effect = NotFoundError()
+            for operation in ("update", "delete"):
+                with self.assertRaisesRegex(calendar_api.CalendarReviewRequired, "changed"):
+                    calendar_api._apple_apply(operation, original)
+            cal.client.request.assert_not_called()
+
+    def test_apple_writes_without_a_reviewed_version_do_not_touch_a_provider(self):
+        import agent_runtime
+        import assistant_tools
+
+        with patch.object(calendar_api, "status", return_value={"apple": True, "google": True}), \
+                patch.object(assistant_tools, "_extra_modules", return_value=[]):
+            definitions = assistant_tools.definitions()
+        with patch.object(calendar_api, "_apple_calendar") as cal:
+            for op in ("update", "delete"):
+                tool = next(t for t in definitions if t["name"] == "calendar_" + op)
+                args = {"id": "fixture", "calendar": "apple"}
+                if op == "update":
+                    args.update(title="Fixture", start="2030-12-02T14:00:00Z", end="2030-12-02T15:00:00Z")
+                with self.assertRaisesRegex(ValueError, "etag"):
+                    agent_runtime.validate_args(args, tool["parameters"])
+                with self.assertRaises(calendar_api.CalendarReviewRequired):
+                    calendar_api._apple_apply(op, args)
+                agent_runtime.validate_args({**args, "calendar":"google"}, tool["parameters"])
+            cal.assert_not_called()
 
     def test_concurrent_icloud_write_is_rejected_atomically_for_moves_and_deletes(self):
         for operation, method in (("update", "PUT"), ("delete", "DELETE")):
-            with self.subTest(operation=operation), patch.object(calendar_api, "_apple_calendar") as calendar:
+            with self.subTest(operation=operation), patch.object(calendar_api, "_apple_calendar") as calendar, patch.object(calendar_api, "_lookup_apple_event") as lookup:
                 cal = calendar.return_value.__enter__.return_value
-                item = cal.event_by_uid.return_value
+                item = lookup.return_value
                 item.url = "https://fixture.invalid/calendar/meeting.ics"
                 comp = MagicMock()
+                comp.to_ical.return_value = b"fixture calendar"
                 comp.get.side_effect = lambda key: "fixture" if key == "UID" else None
                 item.icalendar_instance.walk.return_value = [comp]
                 item.wire_data = b"fixture calendar with new time"
                 fetch = SimpleNamespace(status=200, headers={"ETag":'"rev-1"'}, raw="fixture")
                 cal.client.request.side_effect = [fetch, SimpleNamespace(status=412)]
                 with self.assertRaisesRegex(calendar_api.CalendarReviewRequired, "event changed"):
-                    calendar_api._apple_apply(operation, {"id":"fixture","title":"Fixture",
+                    calendar_api._apple_apply(operation, {"id":"fixture","title":"Fixture","etag":calendar_api._apple_version(comp),
                         "start":"2030-12-02T14:30:00-08:00","end":"2030-12-02T15:00:00-08:00"})
                 reads, write = cal.client.request.call_args_list
                 self.assertEqual(reads.args, (item.url, "GET"))

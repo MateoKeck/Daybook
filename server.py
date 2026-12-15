@@ -80,6 +80,8 @@ def action_details(body):
     action = dict(operation=operation, calendar=calendar)
     if operation != "create":
         action["id"] = bounded_text(body.get("id"), "event ID", 4096)
+    if calendar == "apple" and operation != "create" and not re.fullmatch(r"[0-9a-f]{64}", str(body.get("etag") or "")):
+        raise Problem("Read the iCloud event again and review its current version.")
     if operation != "create" and body.get("etag"):
         tag = bounded_text(body["etag"], "event version", 256)
         if any(ord(char) < 32 or ord(char) > 126 for char in tag):
