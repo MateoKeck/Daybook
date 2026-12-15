@@ -108,8 +108,8 @@ def command(state, text):
     if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I):
         unquoted = re.sub(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''', " quoted ", clean)
         preference = SAVE.fullmatch(clean)
-        if preference and re.search(r"\bworkflow$", preference[1], re.I):
-            unquoted = re.sub(r"\bthen\s+summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+[^,;.!?]+?(?=\s+(?:and|then|also)\b|[,;.!?]|$)", "", unquoted, flags=re.I)
+        if preference and re.match(r"(?:draft|write|prepare|review|edit)\b", preference[2], re.I):
+            unquoted = re.sub(r"\bthen\s+summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+[^,;.!?(]+?(?=\s+(?:and|then|also)\b|[,;.!?(]|$)", "", unquoted, flags=re.I)
         if COMPOUND_PREFERENCE.search(unquoted):
             return "Please tell me the preference and the other request separately so I can handle both accurately."
     suggestion = learn(state,clean)
