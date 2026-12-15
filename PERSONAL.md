@@ -12,6 +12,20 @@ You can also say **“I prefer soft piano for focus music.”** If you volunteer
 
 Daybook stores an explicitly taught preference in the current conversation on the Mac. Your phone and Watch use the same conversation by default. For planning, Daybook provides the local model with up to three saved preferences whose names match your request. An explicit Claude or ChatGPT delegation uses the prompt shown at approval. Removing a preference stops future automatic recall. Previous conversation messages can still contain what you said. Sharing notes and reading an email cannot teach Daybook a new preference.
 
+## Teach a routine from a conversation
+
+Try this in Assistant on your Mac, or speak each turn through the same [iPhone or Watch shortcut](WATCH.md).
+
+1. Ask **“Help me prepare for a first meeting. Find the open commitments.”** Then ask **“Give me three questions to bring up.”**
+2. Say **“Save my last two requests as my call prep routine.”** Daybook reads your directions back. For just the preceding request, say **“Save that as my call prep routine.”**
+3. Check the wording for names or dates that belong to only one meeting. To revise the entire draft, say **“Change the routine steps to review the meeting note for the current subject, list open commitments, and give me three questions.”**
+4. Say **“Save this routine”** as your next turn within 15 minutes. You can also say **“Discard routine draft.”**
+5. Say **“Run my call prep routine for tomorrow’s meeting with Alex.”** The local planner gets the reviewed instructions and current subject. If it asks which meeting, answer directly or say **“For this routine, the afternoon meeting.”** Any email, calendar change, or other important action it proposes uses the ordinary exact-action review.
+
+To teach directly, say **“Teach my call prep routine to list open commitments and suggest three questions.”** This also lets you replace an existing routine after reviewing the new draft. **“Show my routines”** lists names. **“Show my call prep routine”** reads the saved instructions. **“Delete my call prep routine”** asks you to confirm removal.
+
+Daybook stores routines in the conversation on your Mac. Teaching, reviewing, listing, and reading a checklist use zero model calls. To carry out a routine, configure the [local Ollama planner](README.md#start) and connect the sources you want it to use. With no planner configured, Daybook reads the checklist. Its demonstration feature can capture one to three consecutive requests you typed or dictated after installing this version. It can add the kinds of sources used in successful calendar, task-list, or Granola reads. It leaves out retrieved content, tool arguments, and assistant replies. You can enter the directions yourself for older conversations or shared items.
+
 ## Ask for music by mood
 
 Say **“Play my focus music on Spotify”** or **“Play mellow jazz for dinner on Spotify.”** Daybook gives you a Siri phrase, and the phone conversation includes an **Open Spotify** link. For playback in one step say **“Hey Siri, play mellow jazz for dinner on Spotify.”** Install Spotify, sign in, and allow Siri to use it when prompted. The supported music player handles playback. Daybook uses the preference you explicitly saved and needs no Spotify API token or listening history.

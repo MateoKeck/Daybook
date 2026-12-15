@@ -7,7 +7,8 @@ SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 QUOTED_TEXT = re.compile(
     r'''(?<!\S)"[^"]*"|“[^”]*”|(?<!\S)['‘](?!\d)'''
-    r"(?:[^'‘’\n]|(?<=\w)['’](?=\w)|(?<=s)['’](?=\s+(?!(?:and|then|also)\b)\w))*"
+    r"(?:[^'‘’\n]|(?<=\w)['’](?=\w)|(?<=s)['’](?=\s+(?!(?:and|then|also)\b)\w)"
+    r"|(?<=s)['’](?=\s+and\s+[\w-]+['’]s?\s))*"
     r"['’](?=\s|[.,!?:;]|$)", re.I)
 NOUN_PHRASE = re.compile(
     r"(?:book collecting|text messages?)(?:\s+(?:on|in|with|after|before|during|for|from|at|by|about)\s+.+)?[.!?]*", re.I)
@@ -27,6 +28,7 @@ EXTRA_ACTION = re.compile(r"[\n;]|\b(?:and then|also|then|send|email|schedule|re
 MUSIC = re.compile(r"(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?", re.I)
 NOTE = re.compile(r"(?:save|capture) (?:a )?(meeting note|social draft) (?:for |called |titled )?([^:\n]{1,80}):\s*([\s\S]+)", re.I)
 LIST = {"show my meeting notes":"meeting note","show my social drafts":"social draft"}
+LIST_PREFERENCES = {"what do you remember about me", "show my preferences", "show my saved preferences"}
 READ = re.compile(r"(?:read|show) (?:my |the )?(meeting note|social draft) (?:for |called |titled )?(.+)", re.I)
 STOP = {"a","an","my","the","this","that","can","you","please","for","some","play","with","and","what","about","from","make","plan"}
 
@@ -123,6 +125,8 @@ def has_preference_followup(text, preference):
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
         phrase = source[clause.end():end].strip()
+        if phrase.casefold().rstrip(".!?") in LIST_PREFERENCES:
+            return True
         # Reuse the standalone playback grammar, including its exclusions for document searches.
         if music({}, phrase) or (end != len(source) and music({}, source[clause.end():])):
             return True
@@ -155,7 +159,7 @@ def command(state, text):
     if suggestion is not None:
         return suggestion
     short = clean.casefold().rstrip(".!?")
-    if short in {"what do you remember about me","show my preferences","show my saved preferences"}:
+    if short in LIST_PREFERENCES:
         return ("Saved preferences:\n"+"\n".join(f"{k}: {v}" for k,v in sorted(prefs.items()))
                 if prefs else "You have no saved preferences. Try “Remember my focus music is instrumental jazz.”")
     if match := SAVE.fullmatch(clean):
