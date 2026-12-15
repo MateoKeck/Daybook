@@ -12,12 +12,11 @@ QUOTED_TEXT = re.compile(
     r"['’](?=\s|[.,!?:;]|$)", re.I)
 MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
 COORDINATORS = {"and", "&", "plus"}
-PREFERENCE_NOUN = r"(?:book collecting|text messages?)"
+BOOK_EVENT = r"book (?:fairs?|clubs?)(?: meetings?)?"
+PREFERENCE_NOUN = rf"(?:book collecting|text messages?|{BOOK_EVENT})"
 NOUN_PHRASE = re.compile(rf"{PREFERENCE_NOUN}(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*", re.I)
 NOUN_MODIFIER = re.compile(rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})\b(?:\s+.*)?", re.I)
-# These event names can be mistaken for the imperative “book”. An unknown
-# ambiguous booking phrase still goes through the separate-request check.
-BOOK_EVENT_NAME = re.compile(r"book (?:fairs?|clubs?)(?: meetings?)?[.!?]*", re.I)
+BOOK_EVENT_NAME = re.compile(BOOK_EVENT + r"[.!?]*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
@@ -127,22 +126,7 @@ def has_preference_followup(text, preference):
     source = preference[2] if preference else text
     # Keep indexes aligned so literal arguments can be read from the original utterance.
     unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
-    candidates = list(CLAUSE_START.finditer(unquoted))
-    boundaries = []
-    for index, clause in enumerate(candidates):
-        if clause["link"].strip().casefold() == "next" and not clause["prefix"] and boundaries:
-            previous = boundaries[-1]
-            before = unquoted[previous.end():clause.start()].strip()
-            if previous["link"].strip().casefold() in COORDINATORS and not previous["prefix"] and NOUN_MODIFIER.fullmatch(before):
-                end = candidates[index + 1].start() if index + 1 < len(candidates) else len(source)
-                after = unquoted[clause.end():end].strip()
-                # Decide from the following phrase as well. “With her” alone
-                # can precede either a book club or an independent instruction.
-                if BOOK_EVENT_NAME.fullmatch(after) or not (
-                        FOLLOW_UP.match(after) or music({}, source[clause.end():end].strip()) or
-                        after.casefold().rstrip(".!?") in LIST_PREFERENCES):
-                    continue
-        boundaries.append(clause)
+    boundaries = list(CLAUSE_START.finditer(unquoted))
     for index, clause in enumerate(boundaries):
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
@@ -159,7 +143,16 @@ def has_preference_followup(text, preference):
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
         if link in COORDINATORS and not clause["prefix"]:
-            if NOUN_PHRASE.fullmatch(phrase):
+            # A delimiter may occur within a modifier (“collecting for next year”).
+            # The uncut noun can be valid while a later request still needs handling:
+            # every boundary gets its own turn in this loop.
+            if NOUN_PHRASE.fullmatch(phrase) or NOUN_PHRASE.fullmatch(tail.strip()):
+                continue
+        if link == "next" and not clause["prefix"] and index and BOOK_EVENT_NAME.fullmatch(phrase):
+            previous = boundaries[index - 1]
+            before = unquoted[previous.end():clause.start()].strip()
+            if (previous["link"].strip().casefold() in COORDINATORS and not previous["prefix"] and
+                    NOUN_MODIFIER.fullmatch(before)):
                 continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.

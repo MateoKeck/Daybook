@@ -191,7 +191,11 @@ class PersonalEATests(unittest.TestCase):
         value = "reading and book collecting with her next book club"
         self.ask("Remember my interests are " + value)
         self.assertEqual(self.ask("What are my interests?"), value)
-        for action in ("send my notes", "find my focus music on Spotify", "show my saved preferences"):
+        for value in ("reading and book clubs", "reading plus book fairs", "reading & book club meetings"):
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+        for action in ("send my notes", "find my focus music on Spotify",
+                       "find my rock and roll playlist on Spotify", "show my saved preferences"):
             self.assertIn("separately", self.ask("Remember my interests are reading and book collecting with her next " + action))
         self.model.assert_not_called()
 
