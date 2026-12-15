@@ -171,7 +171,8 @@ class PersonalEATests(unittest.TestCase):
     def test_coordinated_preferences_preserve_modifiers_and_check_each_later_request(self):
         for link in ("and", "&", "plus"):
             for noun in ("book collecting", "text messages"):
-                for modifier in ("for next year", "for the next book fair", "for the very next book fair", "at our next book fair"):
+                for modifier in ("for next year", "for the next book fair", "for the very next book fair", "for this next book fair",
+                                 "for that next book fair", "at our next book fair"):
                     value = f"reading {link} {noun} {modifier}"
                     self.ask("Remember my interests are " + value)
                     self.assertEqual(self.ask("What are my interests?"), value)
@@ -185,7 +186,8 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Remember my favorite movie is Example Movie.")
         self.assertIn("separately", self.ask("Remember my favorite movie is Let Me In next book a table"))
         self.assertEqual(self.ask("What is my favorite movie?"), "Example Movie")
-        self.assertIn("separately", self.ask("Remember my interests are reading and book collecting for the fair next book a table"))
+        for modifier in ("for the fair", "with my family", "for July"):
+            self.assertIn("separately", self.ask(f"Remember my interests are reading and book collecting {modifier} next book a table"))
         self.model.assert_not_called()
 
     def test_additional_followup_separators_and_unknown_forget(self):

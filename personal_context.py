@@ -18,7 +18,8 @@ NOUN_PHRASE = re.compile(rf"{PREFERENCE_NOUN}(?:\s+(?:{MODIFIER_PREPOSITIONS})\s
 # take "next" as an adjective. An arbitrary title ending in "In" cannot.
 NOUN_BEFORE_NEXT = re.compile(
     rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})"
-    r"(?:\s+(?:the|my|our|your|their|its|a|an))?(?:\s+(?:very|[\w-]+ly))*", re.I)
+    r"(?:\s+(?:a|an|the|this|that|these|those|my|your|his|her|its|our|their))?"
+    r"(?:\s+(?:very|immediately))*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
