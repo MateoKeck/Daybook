@@ -10,8 +10,12 @@ QUOTED_TEXT = re.compile(
     r"(?:[^'‘’\n]|(?<=\w)['’](?=\w)|(?<=s)['’](?=\s+(?!(?:and|then|also)\b)\w)"
     r"|(?<=s)['’](?=\s+and\s+[\w-]+['’]s?\s))*"
     r"['’](?=\s|[.,!?:;]|$)", re.I)
+MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
+# Here “next” modifies an object (“for the next book fair”), rather than
+# introducing a sequenced instruction (“next book a table”).
+MODIFIED_NEXT = re.compile(r"\b(?:" + MODIFIER_PREPOSITIONS + r"|the|my|our|your|its|their|a|an)\s+$", re.I)
 NOUN_PHRASE = re.compile(
-    r"(?:book collecting|text messages?)(?:\s+(?:on|in|with|after|before|during|for|from|at|by|about)\s+.+)?[.!?]*", re.I)
+    rf"(?:book collecting|text messages?)(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
@@ -121,7 +125,9 @@ def has_preference_followup(text, preference):
     source = preference[2] if preference else text
     # Keep indexes aligned so literal arguments can be read from the original utterance.
     unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
-    boundaries = list(CLAUSE_START.finditer(unquoted))
+    boundaries = [clause for clause in CLAUSE_START.finditer(unquoted)
+                  if not (clause["link"].strip().casefold() == "next" and
+                          MODIFIED_NEXT.search(unquoted, 0, clause.start()))]
     for index, clause in enumerate(boundaries):
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
@@ -138,9 +144,7 @@ def has_preference_followup(text, preference):
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
         if link in {"and", "&", "plus"} and not clause["prefix"]:
-            # A word such as "next" can also belong to a modifier ("for next year").
-            # Check the uncut value as well. The loop still visits every later action.
-            if NOUN_PHRASE.fullmatch(phrase) or NOUN_PHRASE.fullmatch(tail.strip()):
+            if NOUN_PHRASE.fullmatch(phrase):
                 continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.
