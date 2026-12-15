@@ -49,6 +49,8 @@ class RoutingTests(unittest.TestCase):
                          [("buy synthetic labels","Work","2027-02-17")])
         self.assertEqual(self.requests,[])
         for text in ("Add a task to buy labels and then email Alex","Add a task to call her on Friday",
+                     "Add a task to buy milk. Do not save it yet.","Add a task to call Alex in eleven days",
+                     "Add a task to check fixtures within twenty-six business days",
                      "Add a task to get labels at 8","Add a task to order labels on 2027-02-31",
                      "Ask Claude to add a task to buy milk"):
             self.assertIsNone(request_routing.capture(text),text)

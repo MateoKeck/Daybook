@@ -10,12 +10,12 @@ TASK = re.compile(
 SUFFIX = re.compile(r" (?:due )?(today|tomorrow|on \d{4}-\d\d-\d\d)$", re.I)
 # Leave scheduling details, continuations and compound instructions to the full planner.
 COMPLEX = re.compile(
-    r"[,;?!\n]|\b(?:and|then|also|instead|unless|except|every|next|after|before|later|"
+    r"[.,;?!\n]|\b(?:and|then|also|instead|unless|except|every|next|after|before|later|"
     r"if|when|until|this|that|these|those|today|tomorrow|tonight|yesterday|at|due|"
     r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
     r"weekly|monthly|daily|recurring|repeat|sometime|weekday|weekend|january|february|march|april|may|june|july|august|september|october|november|december)\b"
     r"|\bto my (?:work|personal|task|to-do) list\b|\d[:/\-]\d|\b(?:in|on|by|for) (?:\d|the |a |my |work\b|personal\b)|"
-    r"\b(?:in|within) (?:an?|one|two|three|four|five|six|seven|eight|nine|ten) (?:minute|hour|day|week)", re.I)
+    r"\b(?:in|within|for)\s+(?:[\w-]+\s+){1,5}(?:minutes?|hours?|days?|weeks?|months?|years?)\b", re.I)
 TASK_QUERY = re.compile(
     r"(?:please )?(?:(?:list|show)(?: me)?|what are|which of) (?:all )?(?:my |the )?"
     r"(?:(?:open|pending|completed|personal|work) ){0,2}(?:tasks|to-dos|todos)"

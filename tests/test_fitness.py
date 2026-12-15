@@ -39,6 +39,9 @@ class FitnessTests(unittest.TestCase):
         with closing(sqlite3.connect(fitness.store_path())) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM apple").fetchone()[0],7)
             self.assertNotIn("PRIVATE",str(db.execute("SELECT * FROM apple").fetchall()))
+        with self.assertRaisesRegex(ValueError,"older than the seven"):
+            fitness.save_phone({"day":"2024-01-01","exercise_minutes":12})
+        self.assertEqual(fitness.save_days([("2024-01-01",{"stand_hours":1})]),set())
         self.assertEqual(fitness.store_path().stat().st_mode & 0o077,0)
 
     def test_invalid_or_unrelated_input_cannot_replace_good_data(self):
@@ -82,5 +85,6 @@ class FitnessTests(unittest.TestCase):
         fitness.save_phone({"day":"2025-01-01","exercise_minutes":12})
         result=rt.voice("main","What’s my fitness brief?")
         self.assertIn("12 exercise minutes",result["spoken"])
+        self.assertIn("12 exercise minutes",rt.voice("main","Show me my fitness brief")["spoken"])
         self.assertEqual(rt.get("main")["messages"],[])
         model.assert_not_called()

@@ -37,6 +37,8 @@ Open **Assistant**, type a request or choose **Dictate**. The conversation persi
 
 Try “Give me my morning briefing. What needs my attention?” In one read, the assistant can see your local and connected calendars, overdue work, tasks and reminders due that day, and the forecast. Each group includes its total and up to five items. The briefing skips sample items and completed tasks. You can follow up in the same conversation to plan around a meeting or prepare a calendar change for review.
 
+To keep working on a goal across days, say **“Own this until it’s done: Arrange dinner with Alex.”** Set a check-in or watch for a reply from a specific sender and subject. To work from another app, use **Share to Jarvis** for a link, selected text, screenshot or PDF. Both appear in the same Assistant conversation. [Follow-through and iPhone Share Sheet setup](FOLLOW.md).
+
 ## Connect your devices and apps
 
 | What you want to do | Setup and limits |

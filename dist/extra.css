@@ -2,3 +2,7 @@
 .dbx-permission{margin:.75rem 0 1.2rem;font-size:.88rem}.dbx-permission summary{cursor:pointer;color:#395e46}
 .dbx-sendrow{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.dbx-permit{margin:1rem 0;padding:1rem;background:#f5f4e9;border:1px solid #dedcc8;border-radius:12px}.dbx-permit small{color:#655e3b}.dbx-permit h3{margin:.2rem 0;text-transform:capitalize}.dbx-permit pre{margin:.75rem 0;white-space:pre-wrap;overflow-wrap:anywhere;max-height:18rem;overflow:auto;font-size:.9rem}.dbx-status{margin:.8rem 0;padding:.7rem 0}.dbx-message a{color:#235a43}
 .dbx-check[hidden]{display:none}
+
+.dbx-follow-item {padding: .8rem 0; border-top: 1px solid var(--line,#dce3dd); overflow-wrap: anywhere}
+.dbx-follow-item p {margin: .3rem 0 .5rem}
+.dbx-follow-item .dbx-chips {flex-wrap: wrap}

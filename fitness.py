@@ -13,7 +13,7 @@ import zipfile
 from xml.parsers import expat
 
 MAX_XML = 1024**3
-BRIEF = {"fitness brief", "my fitness brief", "show my fitness brief", "what's my fitness brief",
+BRIEF = {"fitness brief", "my fitness brief", "show my fitness brief", "show me my fitness brief", "what's my fitness brief",
          "what is my fitness brief", "give me my fitness brief"}
 
 
@@ -98,8 +98,7 @@ def store_path():
 def import_apple(path):
     with selected_export(path) as stream:
         rows = read_rings(stream)
-    save_days(rows)
-    return len(rows)
+    return len(save_days(rows))
 
 
 def save_days(rows):
@@ -115,13 +114,17 @@ def save_days(rows):
             combined = {**(json.loads(old[0]) if old else {}), **totals}
             db.execute("INSERT OR REPLACE INTO apple VALUES(?,?)", (day,json.dumps(combined)))
         db.execute("DELETE FROM apple WHERE day NOT IN (SELECT day FROM apple ORDER BY day DESC LIMIT 7)")
+        retained = {r[0] for r in db.execute("SELECT day FROM apple")}
+        return {day for day,_ in rows if day in retained}
 
 
 def save_phone(body):
     if set(body) != {"day","exercise_minutes"} or type(body["exercise_minutes"]) not in (int,float):
         raise ValueError("Send a day and a numeric total in exercise_minutes.")
     day = valid_date(body["day"])
-    save_days([(day,{"exercise_minutes":number(body["exercise_minutes"],1440)})])
+    retained = save_days([(day,{"exercise_minutes":number(body["exercise_minutes"],1440)})])
+    if day not in retained:
+        raise ValueError("This date is older than the seven saved activity dates.")
     return {"saved":True,"day":day}
 
 
@@ -206,17 +209,18 @@ def main():
     command.add_argument("--clear-apple",action="store_true",help="Remove all locally imported activity totals.")
     args=parser.parse_args()
     os.umask(0o077)
-    if args.clear_apple:
-        if store_path().exists():
-            with closing(sqlite3.connect(store_path())) as db, db:
-                db.execute("PRAGMA secure_delete=ON")
-                db.execute("DELETE FROM apple")
-        print("Local Apple activity totals cleared.")
-        return
     try:
+        if args.clear_apple:
+            if store_path().exists():
+                with closing(sqlite3.connect(store_path())) as db, db:
+                    db.execute("PRAGMA secure_delete=ON")
+                    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='apple'").fetchone():
+                        db.execute("DELETE FROM apple")
+            print("Local Apple activity totals cleared.")
+            return
         count=import_apple(args.import_apple)
-    except (OSError,ValueError,expat.ExpatError,zipfile.BadZipFile) as exc:
-        parser.exit(1,"Could not import the selected activity summary: "+str(exc)+"\n")
+    except (OSError,ValueError,sqlite3.Error,expat.ExpatError,zipfile.BadZipFile) as exc:
+        parser.exit(1,"Could not update the local activity summaries: "+str(exc)+"\n")
     print(f"Imported {count} daily summaries. Ask Daybook for your fitness brief.")
 
 
