@@ -189,9 +189,14 @@ class PersonalEATests(unittest.TestCase):
         self.assertEqual(self.ask("What is my favorite movie?"), "Example Movie")
         for modifier in ("for the fair", "with my family", "for July", "with her"):
             self.assertIn("separately", self.ask(f"Remember my interests are reading and book collecting {modifier} next book a table"))
-        value = "reading and book collecting with her next book club"
-        self.ask("Remember my interests are " + value)
-        self.assertEqual(self.ask("What are my interests?"), value)
+        for value in ("reading and book collecting with her next book club",
+                      "book collecting for the next book fair in town",
+                      "reading and book collecting with friends, colleagues and family at the next book fair in town"):
+            self.ask("Remember my interests are " + value)
+            self.assertEqual(self.ask("What are my interests?"), value)
+            for followup in (", send my notes", " next book a table"):
+                self.assertIn("separately", self.ask("Remember my interests are " + value + followup))
+                self.assertEqual(self.ask("What are my interests?"), value)
         for value in ("reading and book clubs", "reading plus book fairs", "reading & book club meetings"):
             self.ask("Remember my interests are " + value)
             self.assertEqual(self.ask("What are my interests?"), value)

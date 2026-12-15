@@ -128,10 +128,12 @@ def has_preference_followup(text, preference):
     # Keep indexes aligned so literal arguments can be read from the original utterance.
     unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
     boundaries = list(CLAUSE_START.finditer(unquoted))
-    noun_start = None
+    # The value itself may begin with a descriptive noun. Its type is checked
+    # against NOUN_MODIFIER before it can exempt any subsequent boundary.
+    noun_start = 0 if preference else None
     for index, clause in enumerate(boundaries):
         link = clause["link"].strip().casefold()
-        if clause["prefix"] or (link not in COORDINATORS and link != "next"):
+        if clause["prefix"] or (link not in COORDINATORS and link not in {",", "next"}):
             noun_start = None
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
