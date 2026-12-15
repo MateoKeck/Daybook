@@ -138,7 +138,7 @@ window.DaybookExtra = (() => {
   }
   function newsLinks(message) {
     if(!Array.isArray(message.news_stories))return '';
-    return message.news_stories.slice(0,3).map(row=>{
+    return message.news_stories.slice(0,12).map(row=>{
       try{
         const u=new URL(row.url);
         if(u.protocol!=='https:' || !['www.theguardian.com','theguardian.com'].includes(u.host) || u.username || u.password)return '';
@@ -307,6 +307,14 @@ window.DaybookExtra = (() => {
     if(m[3])hour=hour%12+(m[3].toLowerCase()==='pm'?12:0);
     return String(hour).padStart(2,'0')+':'+(m[2]||'00');
   }
+  function defersCapture(text) {
+    const request=text.replace(/^(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|reminder)(?: to)?|task|todo|to-do)\s*[: ]\s*/i,'');
+    const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+(?:(?:this|that|the) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
+    if(!hold || hold.index===0)return false;
+    const before=request.slice(0,hold.index).trimEnd();
+    if(/[,;.!?]$|\b(?:and|but)$/i.test(before))return true;
+    return /\bit (?:just )?yet\b/i.test(hold[0]) && !/\b(?:to|say|write|words|phrase)$/i.test(before);
+  }
   function fallback(text) {
     const tests=[['payment',/^(pay|buy|purchase|spend|order)\b/i],['message',/^(send|message|email|text|reply)\b/i],['reservation',/^(reserve|book|make a reservation)\b/i],['calendar',/^(schedule|add an? event|block time|create an? event)\b/i],['reminder',/^remind me(?: to)?\s+/i],['task',/^(?:add (?:a )?(?:task|to-do)|task|to-do|todo|remember to)\s*[: ]\s*/i]];
     const hit=tests.find(([,re])=>re.test(text));
@@ -403,7 +411,7 @@ window.DaybookExtra = (() => {
       }
       const scope=/\bwork\b/i.test(text)?'Work':'Personal';
       if(['task','reminder'].includes(parsed.intent)) {
-        if(/\b(?:do not|don['’]t|never|without)\s+(?:sav(?:e|ing)|add(?:ing)?|creat(?:e|ing)|record(?:ing)?)\b/i.test(text)){
+        if(defersCapture(text)){
           reply('I’ll leave that unsaved.');return;
         }
         const date=parsed.date||day(), time=parsed.time||'';

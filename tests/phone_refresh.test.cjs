@@ -36,7 +36,7 @@ function fixture() {
   };
   const listen = (name, callback) => listeners.set(name, callback);
   const document = { hidden: false, querySelector: () => null, getElementById: () => pane, addEventListener: listen };
-  const window = { DB: { today: () => '2030-12-01', save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
+  const window = { DB: { today: () => '2030-12-01', uid: require('node:crypto').randomUUID, save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
   const location = { hash: '#assistant' };
   let nextTimer = 0;
   const context = vm.createContext({
@@ -349,6 +349,30 @@ test('hosted task capture respects an explicit request to leave it unsaved', asy
   f.render();
   assert.match(f.pane.innerHTML,/I’ll leave that unsaved/);
   assert.doesNotMatch(f.pane.innerHTML,/Task added/);
+});
+
+test('negative phrases inside the content are saved as reminders and tasks', async () => {
+  for(const [text,kind] of [
+    ['Remind me to never add sugar to the cake','Reminder'],
+    ["Add a task to read the memo called don't save it",'Task'],
+    ["Remind me to say don’t save it yet",'Reminder']
+  ]){
+    const f=fixture();
+    f.status.backend=false;
+    f.ask(text);
+    await new Promise(setImmediate);
+    f.render();
+    assert.ok(f.pane.innerHTML.includes(kind+' added for'),text);
+    assert.doesNotMatch(f.pane.innerHTML,/I’ll leave that unsaved/);
+  }
+});
+
+test('each requested news section retains its links on the phone', async () => {
+  const f=fixture();
+  f.render();
+  const stories=Array.from({length:12},(_,i)=>({title:'Fixture headline '+(i+1),url:'https://www.theguardian.com/world/fixture-'+i,published:'2040-03-04T18:00:00Z'}));
+  await f.deliver('ready',[{role:'assistant',content:'Four news sections',news_stories:stories}]);
+  for(const story of stories)assert.ok(f.pane.innerHTML.includes('href="'+story.url+'"'),story.title);
 });
 
 test('hosted news keeps the question and response in the same conversation', async () => {
