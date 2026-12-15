@@ -8,7 +8,8 @@ FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 COMPOUND_PREFERENCE = re.compile(
     r"(?:\b(?:and|then)\s+|[,;]\s*|\n\s*)(?:then\s+)?(?:please\s+)?"
     r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|open|run|ask|play|save|capture)\s+\S|"
-    r"(?:read|show)\s+(?:my|the|me)\s+\S)",
+    r"(?:read|show)\s+(?:(?:me\s+)?(?:my|the)\s+)?"
+    r"(?:meeting notes?|social drafts?|granola notes?|tasks|calendar|schedule)\b)",
     re.I,
 )
 GET = re.compile(r"what (?:is|are) my (" + KEY + r")[?!.]?", re.I)
