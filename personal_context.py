@@ -14,7 +14,8 @@ NOUN_PHRASE = re.compile(
     r"(?:book collecting|text messages?)(?:\s+(?:on|in|with|after|before|during|for|from|at|by|about)\s+.+)?[.!?]*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
-    r"(?P<link>\band\s+then\s+|\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)"
+    r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
+    r"\b(?:and|then|also|plus|afterwards?|next)\s+|[,;&]\s*|\s[-–—]+\s+|\.\s+|\n\s*)"
     r"(?P<prefix>(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?)", re.I)
 FOLLOW_UP = re.compile(
     r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|run|ask|play|save|capture)\s+\S|"
@@ -153,6 +154,9 @@ def command(state, text):
         forget = FORGET.fullmatch(clean)
         known_key = forget and forget[1].strip().casefold() in prefs
         if not known_key and has_preference_followup(clean, SAVE.fullmatch(clean)):
+            if forget:
+                return ("I couldn’t match that to a saved preference. "
+                        "Please tell me the preference and the other request separately.")
             return ("Please tell me the preference and the other request separately. "
                     "If the whole phrase is the value you want saved, put it in quotation marks.")
     suggestion = learn(state,clean)
