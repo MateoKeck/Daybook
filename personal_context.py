@@ -11,11 +11,14 @@ QUOTED_TEXT = re.compile(
     r"|(?<=s)['’](?=\s+and\s+[\w-]+['’]s?\s))*"
     r"['’](?=\s|[.,!?:;]|$)", re.I)
 MODIFIER_PREPOSITIONS = r"on|in|with|after|before|during|for|from|at|by|about"
-# Here “next” modifies an object (“for the next book fair”), rather than
-# introducing a sequenced instruction (“next book a table”).
-MODIFIED_NEXT = re.compile(r"\b(?:" + MODIFIER_PREPOSITIONS + r"|the|my|our|your|its|their|a|an)\s+$", re.I)
-NOUN_PHRASE = re.compile(
-    rf"(?:book collecting|text messages?)(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*", re.I)
+COORDINATORS = {"and", "&", "plus"}
+PREFERENCE_NOUN = r"(?:book collecting|text messages?)"
+NOUN_PHRASE = re.compile(rf"{PREFERENCE_NOUN}(?:\s+(?:{MODIFIER_PREPOSITIONS})\s+.+)?[.!?]*", re.I)
+# A coordinated noun followed by an unfinished prepositional modifier can
+# take "next" as an adjective. An arbitrary title ending in "In" cannot.
+NOUN_BEFORE_NEXT = re.compile(
+    rf"{PREFERENCE_NOUN}\s+(?:{MODIFIER_PREPOSITIONS})"
+    r"(?:\s+(?:the|my|our|your|their|its|a|an))?(?:\s+(?:very|[\w-]+ly))*", re.I)
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
 CLAUSE_START = re.compile(
     r"(?P<link>\band\s+(?:then|after\s+that)\s+|\bafter\s+that\s+|"
@@ -125,9 +128,14 @@ def has_preference_followup(text, preference):
     source = preference[2] if preference else text
     # Keep indexes aligned so literal arguments can be read from the original utterance.
     unquoted = QUOTED_TEXT.sub(lambda match: "x" * len(match[0]), source)
-    boundaries = [clause for clause in CLAUSE_START.finditer(unquoted)
-                  if not (clause["link"].strip().casefold() == "next" and
-                          MODIFIED_NEXT.search(unquoted, 0, clause.start()))]
+    boundaries = []
+    for clause in CLAUSE_START.finditer(unquoted):
+        if clause["link"].strip().casefold() == "next" and boundaries:
+            previous = boundaries[-1]
+            if (previous["link"].strip().casefold() in COORDINATORS and not previous["prefix"] and
+                    NOUN_BEFORE_NEXT.fullmatch(unquoted[previous.end():clause.start()].strip())):
+                continue
+        boundaries.append(clause)
     for index, clause in enumerate(boundaries):
         tail = unquoted[clause.end():]
         end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
@@ -143,7 +151,7 @@ def has_preference_followup(text, preference):
         # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
-        if link in {"and", "&", "plus"} and not clause["prefix"]:
+        if link in COORDINATORS and not clause["prefix"]:
             if NOUN_PHRASE.fullmatch(phrase):
                 continue
         # A sequence inside an explicitly named procedure can describe a summary step.
