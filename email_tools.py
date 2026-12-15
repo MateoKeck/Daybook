@@ -200,3 +200,41 @@ def contacts(query):
     return {"matches": matches[:20], "ambiguous": len(matches) > 1,
             "status": "ambiguous" if len(matches) > 1 else "match" if matches else "no_match",
             "truncated": len(matches) > 20}
+
+
+def _next_uid(conn):
+    status, rows = conn.status("INBOX", "(UIDNEXT)")
+    match = re.search(rb"\bUIDNEXT ([1-9]\d*)", rows[0] if status == "OK" and rows and isinstance(rows[0],bytes) else b"")
+    if not match:
+        raise ValueError("The inbox could not establish a starting point.")
+    return int(_positive_id(match[1].decode("ascii")))
+
+
+def watch_start():
+    with _inbox() as (conn, _, validity):
+        return validity, _next_uid(conn)
+
+
+def watch_check(watch):
+    """Consider only arrivals after registration, in bounded UID batches."""
+    with _inbox() as (conn, _, validity):
+        if validity != watch["validity"]:
+            raise ValueError("Mailbox identity changed. Set up this watch again.")
+        first = watch["uid"]
+        end = min(_next_uid(conn) - 1, first + 49)
+        if end < first:
+            return first, None
+        status, rows = conn.uid("FETCH", f"{first}:{end}", f"(UID BODY.PEEK[HEADER.FIELDS (FROM SUBJECT)]<0.{HEADER_LIMIT}>)")
+        if status != "OK":
+            raise ValueError("Could not check for a reply.")
+        match = None
+        for uid, _, raw in sorted(_literals(rows, HEADER_LIMIT), key=lambda v:int(v[0])):
+            if not first <= int(uid) <= end:
+                continue
+            msg = BytesParser(policy=policy.default).parsebytes(raw, headersonly=True)
+            sender = msg.get("From")
+            if (sender and len(sender.addresses) == 1 and sender.addresses[0].addr_spec.casefold() == watch["sender"]
+                    and watch["subject"].casefold() in str(msg.get("Subject","")).casefold()):
+                match = uid
+                break
+    return (int(match) + 1, read(match,validity)) if match else (end + 1, None)

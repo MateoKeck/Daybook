@@ -19,6 +19,28 @@ def response(status, spoken, *, accepted=False):
 
 def action_details(pending):
     name, args = pending["name"], pending["arguments"]
+    if name in {"goal_watch_reply", "goal_check_in", "goal_finish"}:
+        fields = {"goal_watch_reply":{"goal","sender","subject"}, "goal_check_in":{"goal","when"}, "goal_finish":{"goal"}}
+        if set(args) != fields[name] or not all(isinstance(v,str) and v.strip() and v.isprintable() for v in args.values()):
+            return None
+        detail = f"For the goal: {args['goal']}. "
+        if name == "goal_watch_reply":
+            if not re.fullmatch(r"[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}", args["sender"]):
+                return None
+            sender = args["sender"].translate(str.maketrans({"@":" at ", ".":" dot ", "+":" plus ", "-":" dash ", "_":" underscore "}))
+            detail += f"Watch new mail in your configured inbox from {sender} with subject containing: {args['subject']}. Resume on the first match."
+        elif name == "goal_check_in":
+            try:
+                stamp = datetime.fromisoformat(args["when"])
+                if stamp.tzinfo is None or stamp.microsecond:
+                    return None
+            except ValueError:
+                return None
+            detail += "Check in once on " + stamp.strftime("%A, %B %d, %Y at %I:%M:%S %p, UTC offset %z") + "."
+        else:
+            detail += "Close this goal and stop its check-in and email watch."
+        return detail if len(detail) <= 500 else None
+
     if name.startswith("mac_shortcut_"):
         fields = {"shortcut","effect","configuration"}
         if set(args) not in (fields,fields|{"input"}) or not all(isinstance(v,str) and v.strip() and v.isprintable() for v in args.values()):
@@ -173,13 +195,10 @@ def decision(runtime, sid, approve, digits):
 
 
 def control(runtime, sid, text):
-    import kitchen_brief
-    import personal_context
-    if briefing := kitchen_brief.intent(text):
-        return response("ready",kitchen_brief.briefing(briefing)["content"],accepted=True)
-    if personal_context.music({},text):
-        return response("ready",personal_context.music(runtime._load(sid),text),accepted=True)
     command = " ".join(text.casefold().split()).rstrip(".!?")
+    import fitness
+    if fitness.is_request(command):
+        return response("ready",fitness.brief(),accepted=True)
     if command == "daybook update":
         return latest(runtime._load(sid))
     if command == "review pending action":

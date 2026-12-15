@@ -11,10 +11,10 @@ import xml.etree.ElementTree as ET
 FEEDS = {"world":"world","us":"us-news","business":"business","technology":"technology"}
 _CACHE = {}
 _LOCKS = {topic:Lock() for topic in FEEDS}
-TOPIC = r"(?:world|us|u\.s\.|business|tech(?:nology)?)"
-NEWS = rf"(?:(?:the |today.s |latest |current )*(?:{TOPIC} )?(?:news|headlines|current events)(?: today)?|what.s (?:in the news|happening(?: in the world)?))"
+TOPIC = r"(?:world|international|us|u\.s\.|business|tech(?:nology)?)"
+NEWS = rf"(?:(?:the |today's |latest |current |top )*(?:{TOPIC} )?(?:news|headlines|current events)(?: today)?|what(?:'s| is) (?:in the news|(?:happening|going on)(?: in the world)?))"
 WEATHER = r"(?:the |today.s )?weather(?: forecast)?(?: today)?"
-PREFIX = r"(?:(?:hey jarvis[, ]+)?(?:please )?(?:(?:what.s|what is|what are|tell me|give me|read me|read|show me) )?)"
+PREFIX = r"(?:(?:hey jarvis[, ]+)?(?:please )?(?:(?:catch me up on|brief me on|what's|what is|what are|tell me|give me|read me|read|show me) )?)"
 
 
 def intent(text):
@@ -27,9 +27,9 @@ def intent(text):
     for part in parts:
         if re.fullmatch(PREFIX+NEWS,part):
             kinds.add("news")
-            match=re.search(r"\b(world|us|u\.s\.|business|tech(?:nology)?)(?= (?:news|headlines))",part)
+            match=re.search(r"\b(world|international|us|u\.s\.|business|tech(?:nology)?)(?= (?:news|headlines))",part)
             if match:
-                topic={"u.s.":"us","tech":"technology"}.get(match[1],match[1])
+                topic={"u.s.":"us","tech":"technology","international":"world"}.get(match[1],match[1])
         elif re.fullmatch(PREFIX+WEATHER,part):
             kinds.add("weather")
         else:
@@ -80,6 +80,7 @@ def headlines(topic):
     with _LOCKS[topic]:
         now=time()
         saved,rows=_CACHE.get(topic,(0,[]))
+        stale=False
         cached=bool(rows) and now-saved<300
         if not cached:
             try:
@@ -91,9 +92,9 @@ def headlines(topic):
             except (OSError,ValueError,http.client.HTTPException,ET.ParseError):
                 if not rows or now-saved>7200:
                     return "I couldn’t verify recent "+topic+" headlines from The Guardian.", []
-                cached=True
+                stale=True
         stamp=datetime.fromtimestamp(saved,timezone.utc).strftime("%b %d at %H:%M UTC")
-        prefix="Last checked" if cached else "Checked"
+        prefix="Live update unavailable. Last checked" if stale else "Last checked" if cached else "Checked"
         return f"The Guardian, {topic} headlines. {prefix} {stamp}. "+" ".join(f"{i}. {r['title']}" for i,r in enumerate(rows,1)),rows
 
 

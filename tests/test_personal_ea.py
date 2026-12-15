@@ -40,6 +40,7 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Remember my focus music is soft piano.")
         spoken=self.rt.voice("main","Play my focus music on Spotify")["spoken"]
         self.assertIn("soft piano on Spotify",spoken)
+        self.assertTrue(self.rt.get("main")["messages"][-1]["spotify_handoff"])
         self.assertNotIn("six",spoken)
         self.model.assert_not_called()
         self.ask("Help me plan focus music for writing.")
@@ -53,6 +54,34 @@ class PersonalEATests(unittest.TestCase):
         self.assertNotIn("focus music",self.rt.turn("other","Show my preferences")["messages"][-1]["content"].split("Try")[0])
         self.assertIsNone(personal_context.music({},"Find my meeting notes and then email them"))
         self.assertEqual(self.rt.get("main")["status"],"ready")
+
+    def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
+        self.ask("Remember my focus music is Love Is All.")
+        self.assertEqual(self.ask("What is my focus music?"),"Love Is All")
+        self.assertIsNone(personal_context.music({},"Find my rock climbing meeting notes"))
+        self.ask("Remember my focus music is jazz; then email my notes.")
+        view=self.rt.turn("main","Play my focus music on Spotify")
+        self.assertNotIn("Hey Siri",view["messages"][-1]["content"])
+        self.assertFalse(view["messages"][-1].get("spotify_handoff"))
+        body="Teal "*790+"Final decision"
+        self.ask("Save a meeting note called Full meeting: "+body)
+        self.ask("Summarize meeting note Full meeting")
+        self.assertIn("Final decision",str(self.model.call_args.args))
+
+    def test_repeated_preferences_require_a_separate_owner_confirmation(self):
+        statement="I prefer soft piano for focus music."
+        self.ask(statement)
+        self.assertNotIn("preferences",self.rt._load("main"))
+        self.assertIn("twice",self.ask(statement))
+        self.assertNotIn("preferences",self.rt._load("main"))
+        self.ask("Remember that preference")
+        self.assertEqual(self.rt._load("main")["preferences"],{"focus music":"soft piano"})
+        self.ask("Forget my focus music.")
+        self.assertNotIn("twice",self.ask(statement))
+        self.ask(statement)
+        self.ask("Show my social drafts")
+        self.assertIn("Name the preference",self.ask("Remember that preference"))
+        self.assertFalse(self.rt._load("main")["preferences"])
 
     def test_local_notebook_retrieval_and_compound_action_stops_for_approval(self):
         self.ask("Save a meeting note called Rehearsal: Use a teal banner.")
@@ -74,6 +103,10 @@ class PersonalEATests(unittest.TestCase):
             self.assertIn("Fixture note",self.ask("Show my latest Granola notes"))
             request.return_value={"id":note,"summary_text":"Synthetic summary","transcript":"PRIVATE"}
             self.assertEqual(self.ask("Read Granola note "+note),"Synthetic summary")
+            self.assertEqual(self.ask("Read Granola note NOT_"+note[4:]),"Synthetic summary")
+            self.assertTrue(self.rt._load("main")["history"][-1]["provider_display"])
+            request.return_value={"id":note,"summary_text":"x"*10005}
+            self.assertIn("Open Granola for the rest",self.ask("Read Granola note "+note))
             self.assertNotIn("PRIVATE",str(self.rt._load("main")))
             self.assertFalse(work_connectors.execute("granola_read_note",{"note_id":"../../test"}).get("summary"))
             args={"destination":"Metricool user 12, brand 34","network":"linkedin","text":"Synthetic only.","publish_at":"2040-03-04T10:00:00-08:00"}
@@ -99,6 +132,13 @@ class PersonalEATests(unittest.TestCase):
         with patch.dict(os.environ,{"DAYBOOK_MAC_SHORTCUTS_FILE":str(conf)}),patch("mac_tools._ready",return_value=True),patch("mac_tools.subprocess.run") as run:
             run.return_value.returncode=0
             self.assertIn("Meeting Setup",self.ask("What can my Mac mini do?"))
+            catalog=mac_tools.definitions()
+            item=next(d for d in catalog if d["name"].startswith("mac_shortcut_"))
+            from copy import deepcopy
+            full=deepcopy(item)
+            full["parameters"]["properties"]["shortcut"]["enum"]=["The Meeting Setup"]
+            call=mac_tools.directed_shortcut("Run The Meeting Setup on my Mac",{item["name"]:item,"mac_shortcut_full":full})
+            self.assertEqual(call["name"],"mac_shortcut_full")
             view=self.rt.turn("main","Run my Meeting Setup on my Mac mini")
             pending=view["pending"]
             self.assertEqual(pending["name"],"mac_shortcut_meeting")
@@ -127,6 +167,8 @@ class PersonalEATests(unittest.TestCase):
         with patch("kitchen_brief.time",return_value=now.timestamp()) as clock,patch("kitchen_brief.fetch",return_value=feed) as fetch,patch("day_tools.forecast",return_value={"city":"Fixture City","status":"available","current":{"condition":"Clear","temperature":65,"localTime":"2040-03-04T10:00"}}):
             utterance="Hey Jarvis, what's the weather, what's the news?"
             note=self.rt.voice("main",utterance)["spoken"]
+            self.assertEqual(self.rt.get("main")["messages"][-1]["news_stories"][0]["url"],source)
+            self.assertIn("Fixture headline",self.rt.voice("main","Daybook update")["spoken"])
             self.assertIn("Fixture City",note)
             self.assertIn("Fixture headline",note)
             self.assertNotIn("Old",note)
@@ -140,3 +182,5 @@ class PersonalEATests(unittest.TestCase):
             self.assertIn("couldn’t verify",self.ask("What’s the news?"))
             self.model.assert_not_called()
             self.assertIsNone(kitchen_brief.intent("What's the news and then email it to someone?"))
+            self.assertEqual(kitchen_brief.intent("Catch me up on the top international headlines."),({"news"},"world"))
+            self.assertEqual(kitchen_brief.intent("Brief me on the tech news."),({"news"},"technology"))

@@ -4,6 +4,12 @@ Open **Assistant** and type or dictate **“Ask Muse to suggest three dinner ide
 
 With the [private phone connection](PHONE.md) and [Ask Daybook shortcut](WATCH.md), Siri can prepare the request on your Mac and the card will appear in the same conversation on your iPhone. The installed Home Screen app opens Assistant. Explicitly addressed requests work without Ollama. Open-ended multi-step planning uses the local model.
 
+## Keep routine turns small
+
+Say **“Add a work task to buy printer paper tomorrow.”** The Mac saves the task in Daybook and reads back its list and due date without calling a language model. With no date it uses today in the Mac’s configured Daybook time zone. A compound request such as **“Look over my tasks and calendar, find a free hour, and propose a focus block”** goes to the regular planner with Daybook’s existing action approvals.
+
+For a self-contained question like **“Which of my work tasks are due tomorrow?”**, Daybook sends only the current turn and the task-list tool. To run these questions on a smaller model, install a tool-capable model in Ollama on the Mac, set `DAYBOOK_OLLAMA_FAST_MODEL` to its installed name alongside `DAYBOOK_OLLAMA_MODEL`, and restart Daybook. Use a locally installed model for local inference. Daybook checks that the small model supports tools and uses local inference before sending the request. If the optional model is unset or fails that check, Daybook uses the regular model with the same read-only tool. Earlier conversation and the full tool catalog stay available for multi-step requests. An explicit request for Claude or ChatGPT still uses the named assistant and its review screen.
+
 ## Get an answer in Daybook
 
 On the Mac running Daybook, set the corresponding pair in the server's environment. Keep the actual keys out of Git and browser settings. Choose a text model your API account can use.

@@ -21,6 +21,7 @@ class AgentHTTPTests(unittest.TestCase):
         files = self.root / "documents"
         files.mkdir()
         self.environment = patch.dict(os.environ, {"DAYBOOK_FILES_DIR": str(files),
+                                                  "DAYBOOK_WHOOP_ACCESS_TOKEN": "",
                                                   "DAYBOOK_DATA_DIR": str(self.root)})
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -60,6 +61,75 @@ class AgentHTTPTests(unittest.TestCase):
                     body=None if body is None else json.dumps(body))
         res = con.getresponse()
         return res.status, json.loads(res.read())
+
+    def test_share_api_retries_busy_capture_and_private_details(self):
+        import followthrough
+        body = {"instruction":"Summarize the example.","text":"Synthetic concert at six.","request_id":"http-share-fixture"}
+        self.assertEqual(self.api("/api/agent/share",body,"https://unrelated.invalid")[0],403)
+        status,receipt=self.api("/api/agent/share",body)
+        self.assertEqual((status,receipt["accepted"]),(200,True))
+        self.assertTrue(self.api("/api/agent/share",body)[1]["duplicate"])
+        self.assertEqual(self.api("/api/agent/share",dict(body,text="Different selection"))[0],400)
+        self.assertEqual(self.api("/api/agent/share",dict(body,preauthorization={}))[0],400)
+        url="/api/agent/item?id="+receipt["id"]
+        self.assertEqual(self.api(url)[1]["source"]["text"],body["text"])
+        self.assertEqual(self.api(url+"&session_id=other")[0],404)
+        with patch.dict(os.environ,{"DAYBOOK_OLLAMA_MODEL":""}):
+            followthrough.tick(self.http.agent)
+        _,view=self.api("/api/agent")
+        item=view["follow_items"][0]
+        self.assertEqual(item["status"],"attention")
+        self.assertEqual(self.api("/api/agent/follow",{"action":"close","id":item["id"],"revision":item["revision"]})[1]["follow_items"],[])
+
+    def test_private_fitness_totals_use_existing_origin_and_identity_checks(self):
+        body={"day":"2025-01-18","exercise_minutes":31}
+        self.assertEqual(self.api("/api/fitness/apple",body,"https://different.invalid")[0],403)
+        self.assertEqual(self.api("/api/fitness/apple",dict(body,raw="unneeded data"))[0],400)
+        self.assertEqual(self.api("/api/fitness/apple",body)[1]["saved"],True)
+        self.assertIn("31 exercise minutes",self.api("/api/fitness/brief")[1]["spoken"])
+        self.assertEqual(self.api("/api/agent")[1]["messages"],[])
+
+    def test_watch_dictation_reviews_and_runs_one_registered_mac_shortcut(self):
+        config=self.root/"allowed-shortcuts.json"
+        config.write_text(json.dumps([{"id":"meeting","name":"Meeting Setup","effect":"Opens Calendar","revision":"1"}]))
+        config.chmod(0o600)
+        def say(text):
+            code,result=self.api("/api/agent/voice",{"text":text})
+            self.assertEqual(code,200)
+            return result
+        with patch.dict(os.environ,{"DAYBOOK_MAC_SHORTCUTS_FILE":str(config)}), \
+                patch("mac_tools._ready",return_value=True),patch("mac_tools.subprocess.run") as runner:
+            runner.return_value.returncode=0
+            self.assertTrue(say("Run my Meeting Setup on my Mac mini")["accepted"])
+            deadline=monotonic()+4
+            while self.api("/api/agent")[1]["status"]=="busy" and monotonic()<deadline:
+                sleep(.02)
+            runner.assert_not_called()
+            self.assertIn("Opens Calendar",say("Review pending action")["spoken"])
+            digits=self.http.agent._load("main")["spoken_review"]["code"]
+            self.assertTrue(say("Confirm Daybook "+digits)["accepted"])
+            self.assertEqual(runner.call_args.args[0],["/usr/bin/shortcuts","run","Meeting Setup"])
+            self.assertFalse(say("Confirm Daybook "+digits)["accepted"])
+            self.assertEqual(runner.call_count,1)
+            self.assertEqual(self.steps,0)
+
+    def test_retried_phone_capture_writes_one_task_and_uses_no_model(self):
+        body = {"session_id":"main","request_id":"fixture-task-labels",
+                "text":"Add a work task to buy test labels tomorrow"}
+        status, receipt = self.api("/api/agent/voice",body)
+        self.assertEqual((status,receipt["accepted"]), (200,True))
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            _, view = self.api("/api/agent?session_id=main")
+            if view["status"] != "busy":
+                break
+            sleep(0.02)
+        self.assertEqual(view["status"], "ready")
+        self.assertIn("work list",view["messages"][-1]["content"])
+        self.assertTrue(self.api("/api/agent/voice",body)[1]["duplicate"])
+        _, workspace = self.api("/api/workspace")
+        self.assertEqual([t["title"] for t in workspace["state"]["tasks"]],["buy test labels"])
+        self.assertEqual(self.steps,0)
 
     def test_siri_to_phone_assistant_handoff_without_model(self):
         body = {"session_id": "main", "request_id": "synthetic-muse", "text": "Ask Muse to compare two menus"}

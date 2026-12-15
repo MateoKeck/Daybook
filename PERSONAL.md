@@ -8,6 +8,8 @@ Your Mac runs Daybook and stores its conversation. Connect your iPhone through t
 2. Ask **“What do you remember about me?”** or **“What is my focus music?”**
 3. Change it with **“Remember my focus music is soft piano.”** Remove it with **“Forget my focus music.”**
 
+You can also say **“I prefer soft piano for focus music.”** If you volunteer the same preference again, Daybook offers to save it. Say **“Remember that preference”** as your next request within 15 minutes to accept. This works for focus music, workout music, meeting length, writing style and reminder time.
+
 Daybook stores an explicitly taught preference in the current conversation on the Mac. Your phone and Watch use the same conversation by default. For planning, Daybook provides the local model with up to three saved preferences whose names match your request. An explicit Claude or ChatGPT delegation uses the prompt shown at approval. Removing a preference stops future automatic recall. Previous conversation messages can still contain what you said. Sharing notes and reading an email cannot teach Daybook a new preference.
 
 ## Ask for music by mood
@@ -22,6 +24,8 @@ Say **“Play my focus music on Spotify”** or **“Play mellow jazz for dinner
 2. Open **Settings → Accessibility → Vocal Shortcuts → Set Up** or **Add Action**. Choose **Ask Daybook** if it appears, or choose **Siri Request** and enter **Run Ask Daybook**. Train **“Hey Jarvis”** when prompted.
 3. Say **“Hey Jarvis”**, pause for dictation, then **“Tell me the weather and the tech news.”** The trigger is processed on the iPhone. Turn Vocal Shortcuts off in the same menu to stop listening for the trigger.
 4. Also try **“Hey Siri, Ask Daybook.”** This works with Siri’s shortcut-launch feature on iPhone and Apple Watch. Practice once with the screen locked to confirm your device’s Siri and shortcut permissions. Actions that open apps can require an unlock.
+
+For a single phrase with no dictation pause, on your Mac run `python3 make_shortcut.py --kitchen --sign`. Open **Kitchen Brief.shortcut**, replace the placeholder URL with the same private `/api/agent/voice` address as Ask Daybook, and run it once. Assign **Kitchen Brief** to a Vocal Shortcut such as **“Jarvis, kitchen update.”** It requests weather and news and speaks the response.
 
 The Mac fetches current weather for the Daybook location and up to three dated Guardian headlines from your selected world, US, technology, or business feed. Ask **“What’s the business news?”** to choose a section. The Mac refreshes headlines after five minutes. During an outage it identifies the last successful check and uses earlier results for up to two hours. The phone conversation links to the publisher for each story. A direct voice briefing reads the headlines aloud. These requests use no language model. The hosted preview links to the news site. Live fetches run on your Mac.
 

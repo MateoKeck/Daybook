@@ -70,7 +70,7 @@ def directed_call(text, catalog):
         return {"name":"granola_list_notes","arguments":{}}
     match = re.fullmatch(r"read granola note (not_[A-Za-z0-9]{14})[.!?]?",text.strip(),re.I)
     if match and "granola_read_note" in catalog:
-        return {"name":"granola_read_note","arguments":{"note_id":match[1]}}
+        return {"name":"granola_read_note","arguments":{"note_id":"not_"+match[1][4:]}}
     return None
 
 

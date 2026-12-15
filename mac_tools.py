@@ -108,22 +108,28 @@ def definitions():
 
 def directed_shortcut(text, catalog):
     """Resolve a spoken name against the shortcuts explicitly enabled on this Mac."""
-    match = re.fullmatch(r"(?:please )?run (?:my |the )?(.+?) on my (?:mac(?: mini)?|computer)(?: with input (.+))?[.!]?",
+    match = re.fullmatch(r"(?:please )?run (.+?) on my (?:mac(?: mini)?|computer)(?: with input (.+))?[.!]?",
                          text.strip(),re.I)
     if not match:
         return None
     label = match[1].casefold()
-    choices = []
+    exact, prefixed = [], []
     for name, tool in catalog.items():
         if not name.startswith(PREFIX) or tool.get("available") is False:
             continue
         fields = tool["parameters"]["properties"]
         args = {key:fields[key]["enum"][0] for key in ("shortcut","effect","configuration")}
-        if label not in {args["shortcut"].casefold(),args["shortcut"].casefold()+" shortcut"}:
+        names = {args["shortcut"].casefold(),args["shortcut"].casefold()+" shortcut"}
+        if label in names:
+            choices = exact
+        elif re.sub(r"^(?:my|the) ","",label,count=1) in names:
+            choices = prefixed
+        else:
             continue
         if match[2]:
             args["input"] = match[2]
         choices.append({"name":name,"arguments":args})
+    choices = exact or prefixed
     return choices[0] if len(choices)==1 else None
 
 

@@ -120,5 +120,13 @@ def setup(*, check_only=False):
         print(f"Conversation setup: {exc}")
     else:
         print(f"Conversation model: {model} (Ollama reports tool support)")
+        small = os.getenv("DAYBOOK_OLLAMA_FAST_MODEL", "").strip()
+        if small and small != model:
+            try:
+                select_model(small, interactive=False)
+            except ValueError as exc:
+                print(f"Task questions will use the conversation model. {exc}")
+            else:
+                print(f"Read-only task questions: {small} (local, tool-capable)")
     report_connections()
     return model

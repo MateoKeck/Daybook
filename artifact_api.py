@@ -123,6 +123,8 @@ def messages(history):
             if role == "user":
                 remaining()
             item = {"role": role, "content": message["content"]}
+            if role == "user" and message.get("follow_reason") in {"Scheduled check-in","Matching email reply"}:
+                item["follow_reason"] = message["follow_reason"]
             if role == "assistant" and message.get("news_stories"):
                 item["news_stories"] = message["news_stories"]
             if role == "assistant" and message.get("spotify_handoff") is True:

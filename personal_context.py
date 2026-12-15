@@ -1,10 +1,12 @@
 """Owner-taught preferences and private notes for a single Daybook conversation."""
 import re
+from time import time
 
 KEY = r"[\w][\w '\-]{0,47}"
-SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r") (?:is|are) (.+)", re.I)
+SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are) (.+)", re.I)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 GET = re.compile(r"what (?:is|are) my (" + KEY + r")[?!.]?", re.I)
+EXTRA_ACTION = re.compile(r"[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b", re.I)
 MUSIC = re.compile(r"(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?", re.I)
 NOTE = re.compile(r"(?:save|capture) (?:a )?(meeting note|social draft) (?:for |called |titled )?([^:\n]{1,80}):\s*([\s\S]+)", re.I)
 LIST = {"show my meeting notes":"meeting note","show my social drafts":"social draft"}
@@ -29,7 +31,11 @@ def relevant(state, text):
 
 def music(state, text):
     match = MUSIC.fullmatch(text.strip())
-    if not match or len(text)>200 or re.search(r"[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b",text,re.I):
+    if not match or len(text)>200 or EXTRA_ACTION.search(text):
+        return None
+    if re.match(r"(?:please )?find\b",text,re.I) and (
+            not re.search(r"\b(?:music|playlist|songs|beats|spotify)\b",text,re.I)
+            or re.search(r"\b(?:notes?|documents?|files?|emails?)\b",text,re.I)):
         return None
     if not re.search(r"\b(?:music|playlist|spotify|jazz|lo-fi|lofi|hip hop|rock|pop|classical|instrumental|songs|beats)\b",text,re.I):
         return None
@@ -42,11 +48,56 @@ def music(state, text):
                 if words(key) & {"music","playlist"} and (words(key)-{"music","playlist","favorite"}) <= words(phrase):
                     phrase = value
                     break
+    if EXTRA_ACTION.search(phrase):
+        return "Your saved music choice includes another action. Name a mood, song, or playlist."
     return "Say to Siri: “Hey Siri, play " + phrase + " on Spotify.”"
+
+
+# Suggest only from repeated standalone declarations, never from notes, health or retrieved content.
+DECLARED = re.compile(r"i prefer ([^.,;?!\n]{1,100}) for (focus music|workout music|meeting length|writing style|reminder time)[.]?",re.I)
+
+
+def learn(state, text):
+    offer = state.pop("preference_offer", None)
+    if text.casefold().rstrip(".!") in {"remember that preference","yes, remember that preference"}:
+        if not offer or time()-offer["created"]>900 or offer.get("next_at")!=len(state.get("history",[])):
+            return "Name the preference you want me to remember."
+        return save_preference(state,offer["key"],offer["value"])
+    match = DECLARED.fullmatch(text)
+    if not match:
+        return None
+    key,value=match[2].casefold(),match[1].strip()
+    if not value or not value.isprintable():
+        return None
+    if state.get("preferences",{}).get(key,"").casefold()==value.casefold():
+        return "That is already your saved "+key+" preference."
+    for previous in reversed(state.get("history",[])[:-1][-32:]):
+        if previous.get("role")!="user" or not previous.get("personal_control"):
+            continue
+        earlier=previous["content"]
+        forget=FORGET.fullmatch(earlier)
+        if forget and forget[1].strip().casefold()==key:
+            break
+        seen=DECLARED.fullmatch(earlier)
+        if seen and seen[2].casefold()==key and seen[1].strip().casefold()==value.casefold():
+            state["preference_offer"]={"key":key,"value":value,"created":time(),"next_at":len(state["history"])+2}
+            return f"You’ve mentioned {value} twice for {key}. Say “Remember that preference” to keep it for future requests."
+    return f"I heard your preference for {key}. To keep it, say “Remember my {key} is {value}.”"
+
+
+def save_preference(state,key,value):
+    prefs=state.setdefault("preferences",{})
+    if key not in prefs and len(prefs)>=60:
+        return "Your 60 preference slots are full. Forget an old preference to add another."
+    prefs[key]=value
+    return "I’ll remember your "+key+"."
 
 
 def command(state, text):
     clean = text.strip()
+    suggestion = learn(state,clean)
+    if suggestion is not None:
+        return suggestion
     short = clean.casefold().rstrip(".!?")
     prefs = state.get("preferences",{})
     if short in {"what do you remember about me","show my preferences","show my saved preferences"}:
@@ -56,10 +107,7 @@ def command(state, text):
         key, value = match[1].strip().casefold(), match[2].strip().removesuffix(".")
         if not value or not value.isprintable() or len(value)>200:
             return "Use a single preference of 1 to 200 characters."
-        if key not in prefs and len(prefs)>=60:
-            return "Your 60 preference slots are full. Forget an old preference to add another."
-        state.setdefault("preferences",{})[key] = value
-        return "I’ll remember your " + key + "."
+        return save_preference(state,key,value)
     if match := FORGET.fullmatch(clean):
         key = match[1].strip().casefold()
         if key in prefs:
@@ -101,6 +149,6 @@ def context(state, text):
         data["saved_preferences"] = prefs
     for entry in state.get("personal_entries",[]):
         if entry["kind"] in text.casefold() and entry["title"].casefold() in text.casefold():
-            data["selected_notebook_entry"] = {**entry,"text":entry["text"][:3000]}
+            data["selected_notebook_entry"] = entry.copy()
             break
     return data

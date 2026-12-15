@@ -305,6 +305,8 @@ class Handler(SimpleHTTPRequestHandler):
                 except ValueError:
                     raise Problem("Invalid request length.")
                 limit = 4 * 1024 * 1024 if method == "PUT" and url.path == "/api/workspace" else MAX_REQUEST
+                if method == "POST" and url.path == "/api/agent/share":
+                    limit = 6 * 1024 * 1024
                 if not 0 < length <= limit:
                     raise Problem("Send a small JSON object.", 413)
                 try:
@@ -360,6 +362,31 @@ class Handler(SimpleHTTPRequestHandler):
         runtime = self.server.agent
         sid = body.get("session_id", "main")
         try:
+            if path in {"/api/agent/share", "/api/agent/goal"}:
+                import followthrough
+                import share_capture
+                runtime._check_id(sid)
+                goal = path.endswith("/goal")
+                allowed = {"session_id", "request_id", "instruction"} | (set() if goal else {"text", "file_base64"})
+                if set(body) - allowed:
+                    raise ValueError("Unexpected capture field.")
+                instruction = followthrough.clean_instruction(body.get("instruction"))
+                source = None if goal else share_capture.normalize(body)
+                item_id, duplicate = runtime.follow.create(sid,instruction,source,body.get("request_id"),goal=goal)
+                return {"accepted":True, "id":item_id, "duplicate":duplicate,
+                        "spoken":"Saved in Daybook. Open Assistant to follow its progress."}
+            if path == "/api/agent/follow":
+                runtime._check_id(sid)
+                try:
+                    with runtime._lock(sid):
+                        state = runtime._load(sid)
+                        if (state.get("work", {}).get("id") == body.get("id") and
+                                (state["pending"] or state["queue"] or state["status"] == "busy")):
+                            raise Problem("Review or finish this item's current turn first.",409)
+                        runtime.follow.edit(sid,body)
+                except runtime.busy_error as exc:
+                    raise Problem("The assistant is working. Try this change again in a moment.",409) from exc
+                return self.agent_reply(runtime.get(sid))
             if path == "/api/agent/voice":
                 if set(body) - {"text", "session_id", "request_id"}:
                     raise Problem("Voice requests accept text, session_id and an optional request_id.")
@@ -379,6 +406,18 @@ class Handler(SimpleHTTPRequestHandler):
         return self.agent_reply(result)
 
     def api_get(self, path, params):
+        if path == "/api/agent/item":
+            try:
+                sid = params.get("session_id", ["main"])[0]
+                self.server.agent._check_id(sid)
+                item = self.server.agent.follow.get(sid, params.get("id", [None])[0])
+                return {"source":item.get("source"), "reply":item.get("last_reply"), "instruction":item["instruction"]}
+            except ValueError as exc:
+                raise Problem(str(exc),404) from exc
+
+        if path == "/api/fitness/brief":
+            import fitness
+            return {"spoken":fitness.brief()}
         if path == "/api/agent/tools":
             return {"tools": self.server.agent.registry.definitions()}
         if path == "/api/agent":
@@ -390,9 +429,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.server.queue.workspace()
         if path == "/api/status":
             model = os.getenv("DAYBOOK_OLLAMA_MODEL")
+            from fitness import readiness as fitness_readiness
             from home_tools import configured_entities
             from extensions import registered_agents
             return {"connections": connections(), "assistant": {"model": model, "enabled": bool(model)},
+                    "fitness": fitness_readiness(),
                     "home_entities": configured_entities(), "registered_agents": registered_agents()}
         if path == "/api/actions":
             return {"actions": self.server.queue.recent()}
@@ -411,6 +452,12 @@ class Handler(SimpleHTTPRequestHandler):
         raise Problem("This endpoint was not found.", 404)
 
     def api_post(self, path, body):
+        if path == "/api/fitness/apple":
+            import fitness
+            try:
+                return fitness.save_phone(body)
+            except (ValueError, OverflowError) as exc:
+                raise Problem("Send a valid date and exercise minutes between 0 and 1440.") from exc
         if path.startswith("/api/agent/"):
             return self.agent_post(path, body)
         if path == "/api/assistant":
@@ -467,11 +514,15 @@ def main():
         server.queue = ActionQueue(APP_HOME / "actions.sqlite3")
         server.agent = AgentRuntime(APP_HOME / "assistant.sqlite3")
         server.agent.recover_saved_voice()
+        from followthrough import start_worker
+        stop_follow = start_worker(server.agent)
         print(f"Open Daybook at http://localhost:{server.server_port}", flush=True)
         try:
             server.serve_forever()
         except KeyboardInterrupt:
             pass
+        finally:
+            stop_follow.set()
 
 
 if __name__ == "__main__":
