@@ -95,6 +95,22 @@ class PersonalEATests(unittest.TestCase):
         self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal", "editing process":"draft the text then summarize the social draft for LinkedIn"})
         self.model.assert_not_called()
 
+    def test_preference_keys_and_playback_use_their_own_grammars(self):
+        self.ask("Remember my work and play balance is equal.")
+        self.assertEqual(self.ask("What is my work and play balance?"), "equal")
+        self.ask("Remember my hobbies are reading and book collecting.")
+        self.assertEqual(self.ask("What are my hobbies?"), "reading and book collecting")
+        for command in ("put on my focus music on Spotify", "find my focus music on Spotify",
+                        "book a dinner reservation"):
+            with self.subTest(command=command):
+                self.assertIn("separately", self.ask("Remember my city is Seattle and " + command))
+        self.assertIn("separately", self.ask("Forget my work and play balance and send my notes"))
+        self.assertEqual(self.ask("What is my work and play balance?"), "equal")
+        self.assertIn("Removed", self.ask("Forget my work and play balance"))
+        self.assertIsNone(personal_context.music({}, "find my music notes"))
+        self.assertNotIn("city", self.rt._load("main")["preferences"])
+        self.model.assert_not_called()
+
     def test_voice_distinguishes_song_titles_from_procedure_steps(self):
         self.ask("Remember my favorite song is Write Me a Letter.")
         for link in ("then", "and then"):

@@ -7,9 +7,10 @@ SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 QUOTED_TEXT = re.compile(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''')
 PROCEDURE_KEYS = {"workflow", "process", "routine", "procedure", "steps", "sequence", "method", "checklist"}
-FOLLOW_UP = re.compile(
+CLAUSE_START = re.compile(
     r"(?P<link>\band\s+then\s+|\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)"
-    r"(?P<prefix>(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?)"
+    r"(?P<prefix>(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?)", re.I)
+FOLLOW_UP = re.compile(
     r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|run|ask|play|save|capture)\s+\S|"
     r"open\s+(?:my|the)\s+\S|(?P<summary>summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\b)|"
     r"(?:read|show)\s+(?:(?:me\s+)?(?:my|the)\s+)?"
@@ -109,11 +110,26 @@ def save_preference(state,key,value):
 def has_preference_followup(text, preference):
     """Inspect each unquoted clause without removing any following clauses."""
     procedure = preference and preference[1].casefold().split()[-1] in PROCEDURE_KEYS
-    for clause in FOLLOW_UP.finditer(QUOTED_TEXT.sub(" quoted ", text)):
+    unquoted = QUOTED_TEXT.sub(" quoted ", preference[2] if preference else text)
+    boundaries = list(CLAUSE_START.finditer(unquoted))
+    for index, clause in enumerate(boundaries):
+        tail = unquoted[clause.end():]
+        end = boundaries[index + 1].start() if index + 1 < len(boundaries) else len(unquoted)
+        phrase = unquoted[clause.end():end].strip().rstrip(".!?")
+        # Reuse the standalone playback grammar, including its exclusions for document searches.
+        if music({}, phrase) or (phrase != tail and music({}, tail)):
+            return True
+        action = FOLLOW_UP.match(tail)
+        if not action:
+            continue
+        # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
+        # still introduces an action, and later clauses are always inspected separately.
+        link = clause["link"].strip().casefold()
+        if link == "and" and not clause["prefix"] and phrase.casefold() == "book collecting":
+            continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.
-        if (procedure and clause["summary"] and not clause["prefix"]
-                and clause["link"].strip().casefold() in {"then", "and then"}):
+        if procedure and action["summary"] and not clause["prefix"] and link in {"then", "and then"}:
             continue
         return True
     return False
@@ -121,15 +137,17 @@ def has_preference_followup(text, preference):
 
 def command(state, text):
     clean = text.strip()
+    prefs = state.get("preferences",{})
     if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I):
-        if has_preference_followup(clean, SAVE.fullmatch(clean)):
+        forget = FORGET.fullmatch(clean)
+        known_key = forget and forget[1].strip().casefold() in prefs
+        if not known_key and has_preference_followup(clean, SAVE.fullmatch(clean)):
             return ("Please tell me the preference and the other request separately. "
                     "If the whole phrase is the value you want saved, put it in quotation marks.")
     suggestion = learn(state,clean)
     if suggestion is not None:
         return suggestion
     short = clean.casefold().rstrip(".!?")
-    prefs = state.get("preferences",{})
     if short in {"what do you remember about me","show my preferences","show my saved preferences"}:
         return ("Saved preferences:\n"+"\n".join(f"{k}: {v}" for k,v in sorted(prefs.items()))
                 if prefs else "You have no saved preferences. Try “Remember my focus music is instrumental jazz.”")
