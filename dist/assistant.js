@@ -34,6 +34,11 @@ window.DaybookExtra = (() => {
   function reply(text,extra={}) {history().push({...extra,role:'assistant',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();}
   const agentEnabled = () => !!db().status?.assistant?.enabled;
   const hasTools = () => !!db().status?.backend || agentEnabled();
+  const follow=window.DaybookFollow.interfaceFor({html,btn,field,inp,modal,info,api,connected:hasTools,
+    local:()=>list('followDrafts'),save:saved,toast:notify,refresh:async()=>{
+      if(hasTools())await readSession(true);
+      redrawChat();
+    }});
   const inAssistant = () => location.hash === '#assistant' && !!el()?.querySelector('#dbx-compose');
   let session = null, readPromise = null, agentBusy = false, agentError = '', needsRefresh = false;
   let composerText = '', dictation = null;
@@ -57,7 +62,8 @@ window.DaybookExtra = (() => {
     clearTimeout(refreshTimer);
     if(agentBusy || readPromise || document.hidden || !inAssistant())return;
     if(refreshQueued)void readSession(true);
-    else if(session?.status==='busy' && !needsRefresh)refreshTimer=setTimeout(refreshVisibleConversation, 5000);
+    else if(!needsRefresh && (session?.status==='busy' || session?.follow_items?.length))
+      refreshTimer=setTimeout(refreshVisibleConversation, session.status==='busy' ? 5000 : 15000);
   }
   document.addEventListener('visibilitychange',refreshVisibleConversation);
   window.addEventListener('online',refreshVisibleConversation);
@@ -179,7 +185,7 @@ window.DaybookExtra = (() => {
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
       '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
-      (tools?approvalBox():'')+
+      (tools?approvalBox():'')+follow.render(session?.follow_items||[])+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
       '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+'</div>'+
       (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
@@ -308,7 +314,7 @@ window.DaybookExtra = (() => {
         (entity.startsWith('light.') && ['on','off'].some(state=>
           command==='turn '+state+' '+target || command==='turn '+target+' '+state)));
     });
-    const connectedCommand=homeCommand || /^ask my agent\s/i.test(text);
+    const connectedCommand=homeCommand || /^(?:what am i following up on|show my goals|what are my open goals|show my follow-ups)[.?!]?$/i.test(text) || /^(?:own this until (?:it['’]s|it is) done|follow (?:through|up) on|track (?:this|a) goal)\b/i.test(text) || /^ask my agent\s/i.test(text);
     if(agentEnabled() || (hasTools() && (addressed || shopping || compoundShopping || connectedCommand))){await sendAgent(text);return;}
     composerText='';sending=true;
     history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});saved();render('assistant');
@@ -508,6 +514,9 @@ window.DaybookExtra = (() => {
     pane.querySelector('#dbx-compose')?.addEventListener('submit',e=>{e.preventDefault();handleRequest(new FormData(e.target).get('text'));});
     pane.querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{
       const action=b.dataset.x;
+      if(action.startsWith('follow-') || action==='share-new'){
+        follow.act(action,b.dataset.id,session?.follow_items||[]).catch(e=>notify(e.message));return;
+      }
       if(action==='example'){const t=pane.querySelector('textarea');t.value=b.dataset.value;composerText=t.value;t.focus();}
       if(action==='confirm'||action==='cancel'){b.disabled=true;changeStatus(b.dataset.id,b.dataset.remote==='1',action==='confirm');}
       if(action==='dictate')dictate();

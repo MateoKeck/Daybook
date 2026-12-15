@@ -43,7 +43,7 @@ function fixture() {
       return new Promise(resolve => requests.push({route, method: options.method, body: options.body, resolve}));
     }
   });
-  for (const file of ['handoff.js', 'assistant.js']) {
+  for (const file of ['handoff.js', 'follow.js', 'assistant.js']) {
     vm.runInContext(readFileSync(join(__dirname, '../dist', file), 'utf8'), context);
   }
   const render = (view='assistant') => window.DaybookExtra.render(view);
@@ -229,4 +229,17 @@ test('a compound shopping request keeps every action while ordinary item lists s
   await new Promise(setImmediate);
   const request=online.requests.find(r=>r.method==='POST');
   assert.equal(JSON.parse(request.body).text, text);
+});
+
+test('follow-ups stay inside Assistant and show an escaped tracked goal and its next step', async () => {
+  const f=fixture();
+  f.render();
+  f.requests.at(-1).resolve({ok:true,json:async()=>({session_id:'main',status:'ready',messages:[],pending:null,
+    follow_items:[{id:'goal-1',revision:2,kind:'goal',status:'waiting',instruction:'Dinner <Alex>',reason:'Waiting for an email reply',
+      sender:'alex@example.invalid',subject:'Dinner',due:null}]})});
+  await new Promise(setImmediate);
+  for(const label of ['Share to Jarvis','Track a goal','Following up','Dinner &lt;Alex&gt;','Watch for reply','alex@example.invalid'])
+    assert.ok(f.pane.innerHTML.includes(label),label);
+  assert.doesNotMatch(f.pane.innerHTML, /Dinner <Alex>/);
+  assert.equal(f.timers.size,1);
 });
