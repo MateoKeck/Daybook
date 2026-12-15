@@ -81,6 +81,18 @@ class FirstRunTests(unittest.TestCase):
         self.assertEqual(list(self.root.iterdir()), [])
         self.assertEqual(self.http.calls, ["/api/tags", "/api/show"])
 
+    def test_optional_task_model_is_checked_without_blocking_regular_model(self):
+        os.environ["DAYBOOK_OLLAMA_FAST_MODEL"] = "small"
+        self.http.models["small"] = {"capabilities":["tools"]}
+        code, output = self.command("--check-setup", "--model", "fixture:latest")
+        self.assertEqual(code, 0)
+        self.assertIn("Read-only task questions: small", output)
+        self.http.models["small"]["remote_host"] = "example.invalid"
+        code, output = self.command("--check-setup", "--model", "fixture:latest")
+        self.assertEqual(code, 0)
+        self.assertIn("Task questions will use the conversation model", output)
+        self.assertNotIn("/api/chat", self.http.calls)
+
     def test_offline_ollama_still_reports_optional_connections(self):
         with patch("first_run.http.client.HTTPConnection") as connection:
             connection.return_value.request.side_effect = ConnectionRefusedError()

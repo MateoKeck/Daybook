@@ -61,6 +61,32 @@ class AgentHTTPTests(unittest.TestCase):
         res = con.getresponse()
         return res.status, json.loads(res.read())
 
+    def test_private_fitness_totals_use_existing_origin_and_identity_checks(self):
+        body={"day":"2025-01-18","exercise_minutes":31}
+        self.assertEqual(self.api("/api/fitness/apple",body,"https://different.invalid")[0],403)
+        self.assertEqual(self.api("/api/fitness/apple",dict(body,raw="unneeded data"))[0],400)
+        self.assertEqual(self.api("/api/fitness/apple",body)[1]["saved"],True)
+        self.assertIn("31 exercise minutes",self.api("/api/fitness/brief")[1]["spoken"])
+        self.assertEqual(self.api("/api/agent")[1]["messages"],[])
+
+    def test_retried_phone_capture_writes_one_task_and_uses_no_model(self):
+        body = {"session_id":"main","request_id":"fixture-task-labels",
+                "text":"Add a work task to buy test labels tomorrow"}
+        status, receipt = self.api("/api/agent/voice",body)
+        self.assertEqual((status,receipt["accepted"]), (200,True))
+        deadline = monotonic() + 4
+        while monotonic() < deadline:
+            _, view = self.api("/api/agent?session_id=main")
+            if view["status"] != "busy":
+                break
+            sleep(0.02)
+        self.assertEqual(view["status"], "ready")
+        self.assertIn("work list",view["messages"][-1]["content"])
+        self.assertTrue(self.api("/api/agent/voice",body)[1]["duplicate"])
+        _, workspace = self.api("/api/workspace")
+        self.assertEqual([t["title"] for t in workspace["state"]["tasks"]],["buy test labels"])
+        self.assertEqual(self.steps,0)
+
     def test_siri_to_phone_assistant_handoff_without_model(self):
         body = {"session_id": "main", "request_id": "synthetic-muse", "text": "Ask Muse to compare two menus"}
         code, first = self.api("/api/agent/voice", body)

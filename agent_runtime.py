@@ -7,8 +7,11 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+
+import request_routing
 from threading import Thread
 from time import time
+from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -100,8 +103,8 @@ def model_timeout():
     return int(raw)
 
 
-def ollama(messages, definitions):
-    model = os.environ.get("DAYBOOK_OLLAMA_MODEL")
+def ollama(messages, definitions, *, model=None):
+    model = model or os.environ.get("DAYBOOK_OLLAMA_MODEL")
     if not model:
         raise ModelUnavailable()
     if os.getenv("DAYBOOK_OLLAMA_AVAILABLE_TOOLS_ONLY") == "1":
@@ -133,6 +136,7 @@ class AgentRuntime:
         if registry is None:
             import assistant_tools as registry
         self.registry = registry
+        self.use_local_routing = model is None
         self.model = ollama if model is None else model
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, state TEXT NOT NULL)")
@@ -359,6 +363,14 @@ class AgentRuntime:
             display["provider_display"] = True
         if name in {*APIS, "prepare_assistant_handoff"}:
             display["content"] = direct_reply(last)
+        elif name == "task_create":
+            receipt = json.loads(content)
+            task = receipt.get("task", {})
+            if last.get("outcome") == "completed" and task.get("title") and task.get("date"):
+                timing = task["date"] + (" at " + task["time"] if task.get("time") else "")
+                display["content"] = f"Added {task['title']} to your {task.get('scope','Personal').lower()} list for {timing}."
+            elif receipt.get("error"):
+                display["content"] = receipt["error"]
         elif external or name == shopping.NAME:
             receipt = json.loads(content)
             status = receipt.get("status")
@@ -384,6 +396,8 @@ class AgentRuntime:
         if not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
             text = s["history"][-1]["content"]
             call = directed_call(text, definitions) or home_tools.directed_call(text, definitions)
+            if not call and "task_create" in definitions:
+                call = request_routing.capture(text)
             if not call and shopping.NAME in definitions and not os.getenv("DAYBOOK_OLLAMA_MODEL"):
                 query = shopping.directed_query(text)
                 if query:
@@ -395,6 +409,14 @@ class AgentRuntime:
                 self._save(s)
         # A changing system timestamp invalidates the model's cached tool definitions.
         started_at = local_clock()
+        recent = next((i for i in range(len(s["history"])-1,-1,-1) if s["history"][i]["role"] == "user"), None)
+        task_only = (not s.get("work") and not s["manual"] and recent is not None
+                     and "tasks_list" in definitions and request_routing.task_question(s["history"][recent]["content"]))
+        fast_model = None
+        if task_only:
+            definitions = {"tasks_list": definitions["tasks_list"]}
+            if self.use_local_routing:
+                fast_model = request_routing.fast_local_model()
         while True:
             if s["queue"]:
                 call = s["queue"][0]
@@ -445,7 +467,20 @@ class AgentRuntime:
                 self._save(s)
                 return
             try:
-                message = self.model(self._history_window(s["history"], started_at), list(definitions.values()))
+                history = s["history"][recent:] if task_only else s["history"]
+                messages = self._history_window(history, started_at)
+                tools = list(definitions.values())
+                if fast_model:
+                    try:
+                        message = ollama(messages, tools, model=fast_model)
+                    except HTTPError as exc:
+                        if exc.code != 404:
+                            raise
+                        # An uninstalled optional model falls back once per turn, with the same read-only scope.
+                        fast_model = None
+                        message = self.model(messages, tools)
+                else:
+                    message = self.model(messages, tools)
                 calls = self._calls(message)
                 content = message.get("content", "")[:24000].strip()
                 if not content and not calls:

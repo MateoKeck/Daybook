@@ -379,6 +379,9 @@ class Handler(SimpleHTTPRequestHandler):
         return self.agent_reply(result)
 
     def api_get(self, path, params):
+        if path == "/api/fitness/brief":
+            import fitness
+            return {"spoken":fitness.brief()}
         if path == "/api/agent/tools":
             return {"tools": self.server.agent.registry.definitions()}
         if path == "/api/agent":
@@ -390,9 +393,11 @@ class Handler(SimpleHTTPRequestHandler):
             return self.server.queue.workspace()
         if path == "/api/status":
             model = os.getenv("DAYBOOK_OLLAMA_MODEL")
+            from fitness import readiness as fitness_readiness
             from home_tools import configured_entities
             from extensions import registered_agents
             return {"connections": connections(), "assistant": {"model": model, "enabled": bool(model)},
+                    "fitness": fitness_readiness(),
                     "home_entities": configured_entities(), "registered_agents": registered_agents()}
         if path == "/api/actions":
             return {"actions": self.server.queue.recent()}
@@ -411,6 +416,12 @@ class Handler(SimpleHTTPRequestHandler):
         raise Problem("This endpoint was not found.", 404)
 
     def api_post(self, path, body):
+        if path == "/api/fitness/apple":
+            import fitness
+            try:
+                return fitness.save_phone(body)
+            except (ValueError, OverflowError) as exc:
+                raise Problem("Send a valid date and exercise minutes between 0 and 1440.") from exc
         if path.startswith("/api/agent/"):
             return self.agent_post(path, body)
         if path == "/api/assistant":

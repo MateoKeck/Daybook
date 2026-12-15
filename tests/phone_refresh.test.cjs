@@ -230,3 +230,11 @@ test('a compound shopping request keeps every action while ordinary item lists s
   const request=online.requests.find(r=>r.method==='POST');
   assert.equal(JSON.parse(request.body).text, text);
 });
+
+test('fitness connections show a private readout and a setup path to the official Strava connector', () => {
+  const f=fixture();
+  f.render('connections');
+  assert.match(f.pane.innerHTML,/Show fitness brief/);
+  assert.match(f.pane.innerHTML,/FITNESS\.md/);
+  assert.match(f.pane.innerHTML,/Prepare Strava question/);
+});

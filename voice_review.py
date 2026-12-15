@@ -165,6 +165,9 @@ def decision(runtime, sid, approve, digits):
 
 def control(runtime, sid, text):
     command = " ".join(text.casefold().split()).rstrip(".!?")
+    import fitness
+    if fitness.is_request(command):
+        return response("ready",fitness.brief(),accepted=True)
     if command == "daybook update":
         return latest(runtime._load(sid))
     if command == "review pending action":
