@@ -168,6 +168,18 @@ class PersonalEATests(unittest.TestCase):
         self.ask("Summarize meeting note Full meeting")
         self.assertIn("Final decision",str(self.model.call_args.args))
 
+    def test_coordinated_preferences_preserve_modifiers_and_check_each_later_request(self):
+        for link in ("and", "&", "plus"):
+            for noun in ("book collecting", "text messages"):
+                value = f"reading {link} {noun} for next year"
+                self.ask("Remember my interests are " + value)
+                self.assertEqual(self.ask("What are my interests?"), value)
+                self.assertIn("separately", self.ask("Remember my interests are " + value + " next send my notes"))
+                self.assertEqual(self.ask("What are my interests?"), value)
+            for action in ("text Alex", "book a table"):
+                self.assertIn("separately", self.ask(f"Remember my city is Paris {link} {action}"))
+        self.model.assert_not_called()
+
     def test_additional_followup_separators_and_unknown_forget(self):
         self.ask("Remember my city is Seattle.")
         for separator in (" & ", " - ", " – ", " — ", " plus ", " and after that ",

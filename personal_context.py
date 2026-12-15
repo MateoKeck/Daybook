@@ -137,8 +137,11 @@ def has_preference_followup(text, preference):
         # A coordinated noun phrase can name a hobby. Explicit sequencing or a polite request
         # still introduces an action, and later clauses are always inspected separately.
         link = clause["link"].strip().casefold()
-        if link == "and" and not clause["prefix"] and NOUN_PHRASE.fullmatch(phrase):
-            continue
+        if link in {"and", "&", "plus"} and not clause["prefix"]:
+            # A word such as "next" can also belong to a modifier ("for next year").
+            # Check the uncut value as well. The loop still visits every later action.
+            if NOUN_PHRASE.fullmatch(phrase) or NOUN_PHRASE.fullmatch(tail.strip()):
+                continue
         # A sequence inside an explicitly named procedure can describe a summary step.
         # Direct requests, including a later action in the same value, still need clarification.
         if procedure and action["summary"] and not clause["prefix"] and link in {"then", "and then"}:
