@@ -136,6 +136,16 @@ window.DaybookExtra = (() => {
       return match ? match[1].toUpperCase() : null;
     } catch { return null; }
   }
+  function newsLinks(message) {
+    if(!Array.isArray(message.news_stories))return '';
+    return message.news_stories.slice(0,12).map(row=>{
+      try{
+        const u=new URL(row.url);
+        if(u.protocol!=='https:' || !['www.theguardian.com','theguardian.com'].includes(u.host) || u.username || u.password)return '';
+        return '<p><a href="'+html(u.href)+'" target="_blank" rel="noopener noreferrer">'+html(row.title)+'</a> · The Guardian · '+html(row.published.slice(0,10))+'</p>';
+      }catch{return '';}
+    }).join('');
+  }
   function amazonCards(message) {
     if (!Array.isArray(message.amazon_searches)) return '';
     return message.amazon_searches.filter(q=>typeof q==='string' && q.trim() && q.length<=300).map(q=>{
@@ -187,7 +197,7 @@ window.DaybookExtra = (() => {
     const locked= tools&&(agentBusy||session?.pending||needsRefresh||session?.status==='busy');
     const details=tools?(agentError || session?.detail || ({uncertain:'Execution needs verification. Check the affected service before taking another action.',model_error:'The local model could not finish this turn.',model_unavailable:'The configured model is unavailable. Check your local model settings.',busy:'The assistant is working on this conversation.'})[session?.status]):'';
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+
-      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.follow_reason?html(m.follow_reason):m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
+      '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.follow_reason?html(m.follow_reason):m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+newsLinks(m)+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.spotify_handoff===true?'<a class="dbx-btn" href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Open Spotify</a>':'')+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox():'')+follow.render(session?.follow_items||[])+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
@@ -297,6 +307,18 @@ window.DaybookExtra = (() => {
     if(m[3])hour=hour%12+(m[3].toLowerCase()==='pm'?12:0);
     return String(hour).padStart(2,'0')+':'+(m[2]||'00');
   }
+  function defersCapture(text) {
+    const prefix=/^(?:please\s+)?(?:remind me(?: to)?|remember to|(?:add|create) (?:a |an )?(?:(?:work|personal) )?(?:task|to-do|todo|reminder)(?: to)?|task|todo|to-do)(?:\s*:\s*|\s+)/i.exec(text);
+    if(!prefix)return false;
+    const request=text.slice(prefix[0].length).trim().replace(/"[^"]*(?:"|$)|“[^”]*(?:”|$)|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)/g,' quoted content ');
+    const hold=/(?:\b(?:do not|don['’]t|never)\s+(?:save|add|create|record)|\bwithout\s+(?:saving|adding|creating|recording))(?:\s+((?:this|that|the|a|an) (?:task|reminder)|it|this|that))?(?:\s+(?:just )?yet|\s+for now)?[.!?]*$/i.exec(request);
+    if(!hold || hold.index===0)return false;
+    const before=request.slice(0,hold.index).trimEnd();
+    if(/[,;.!?]$|\b(?:but|and)$/i.test(before))return true;
+    if(!hold[1] && !/^without\s/i.test(hold[0]))return false;
+    const clause=before.split(/[,;!?]|\.(?=\s|$)|\b(?:but|and)\b/i).pop();
+    return !/\b(?:why|whether|how|if)\b|\b(?:to|say|saying|write|writing|words|phrase|called|named)$/i.test(clause);
+  }
   function fallback(text) {
     const tests=[['payment',/^(pay|buy|purchase|spend|order)\b/i],['message',/^(send|message|email|text|reply)\b/i],['reservation',/^(reserve|book|make a reservation)\b/i],['calendar',/^(schedule|add an? event|block time|create an? event)\b/i],['reminder',/^remind me(?: to)?\s+/i],['task',/^(?:add (?:a )?(?:task|to-do)|task|to-do|todo|remember to)\s*[: ]\s*/i]];
     const hit=tests.find(([,re])=>re.test(text));
@@ -319,6 +341,27 @@ window.DaybookExtra = (() => {
     if(/^(?:(?:show|give) me my |show my |my |what(?:[’']s| is) my )?fitness brief[?.!]?$/i.test(text)){
       composerText='';
       await fitnessBrief();return;
+    }
+    const personalCommand=!/^(?:what(?: is| are) my (?:agenda|schedule|day|tasks|to-dos|fitness brief))\b/i.test(text) && /^(?:(?:please )?remember (?:that )?my |(?:yes, )?remember that preference|i prefer .+ for (?:focus music|workout music|meeting length|writing style|reminder time)|forget my |what (?:do you remember about me|(?:is|are) my )|show my (?:saved preferences|preferences|social drafts|meeting notes)|(?:save|capture|read|show) (?:a |my |the )?(?:meeting note|social draft) )/i.test(text);
+    const musicRequest=/^(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?$/i.exec(text);
+    const musicSearch=!/^(?:please )?find\b/i.test(text) || (/\b(?:music|playlist|songs|beats|spotify)\b/i.test(text) && !/\b(?:notes?|documents?|files?|emails?)\b/i.test(text));
+    const music=musicRequest && musicSearch && /\b(?:music|playlist|spotify|jazz|lo-fi|lofi|hip hop|rock|pop|classical|instrumental|songs|beats)\b/i.test(text) && text.length<=200 && !/[\n;]|\b(?:and then|also|then|send|email|schedule|reserve|book|calendar)\b/i.test(text);
+    const kitchen=/\b(?:news|headlines|current events|weather)\b/i.test(text) && /^(?:hey jarvis|please |what|catch me up on|brief me on|tell me|give me|read|show me|(?:the |world |us |tech(?:nology)? |business )?(?:news|headlines|weather|current events))/i.test(text);
+    if(defersCapture(text)){
+      if(hasTools()){await sendAgent(text);return;}
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('I’ll leave that unsaved.');render('assistant');return;
+    }
+    if(!hasTools() && kitchen && /\b(?:news|headlines|current events)\b/i.test(text)){
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('Open your Mac-backed Assistant for a dated spoken briefing. You can read the latest headlines at https://www.theguardian.com/world.');render('assistant');return;
+    }
+    if(hasTools() && (/^(?:what can my (?:mac(?: mini)?|computer) do|(?:please )?run .+ on my (?:mac(?: mini)?|computer))\b/i.test(text) || kitchen || personalCommand || music || /^(?:(?:show|list)(?: me)? (?:my )?(?:latest |recent )?granola notes|read granola note )/i.test(text))){await sendAgent(text);return;}
+    if(!hasTools() && music){
+      composerText='';history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('Say to Siri: “Hey Siri, play '+musicRequest[1].trim()+' on Spotify.”',{spotify_handoff:true});render('assistant');return;
     }
     const addressed=addressedRequest(text);
     const compoundShopping=compoundShoppingRequest(text);
@@ -522,6 +565,7 @@ window.DaybookExtra = (() => {
       '<h2 class="dbx-group">Fitness</h2><div class="dbx-card"><h3>Private fitness brief</h3><p>'+html(fitnessStatus)+'</p><div class="dbx-controls">'+btn('Show fitness brief','fitness-brief')+fitnessGuide+'</div></div>'+
       '<div class="dbx-card"><h3>Strava</h3><p>Prepare a question for your Strava-connected Claude account.</p>'+btn('Prepare Strava question','fitness-strava')+'</div>'+
       '<div class="dbx-card dbx-row"><div class="dbx-fill"><h3>Setup guides</h3><p>Connect email and files, or dictate requests from your wrist.</p></div><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/TOOLS.md" target="_blank" rel="noopener noreferrer">Email &amp; files</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/WATCH.md" target="_blank" rel="noopener noreferrer">Apple Watch voice</a></div>'+
+      '<h2 class="dbx-group">Music, notes &amp; publishing</h2><div class="dbx-card"><h3>Personal assistant</h3><p>Save preferences, meeting notes and social drafts. Open Spotify or connect Granola and Metricool on your Mac.</p><div class="dbx-controls"><a class="dbx-btn" href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Open Spotify</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/PERSONAL.md" target="_blank" rel="noopener noreferrer">Setup and voice examples</a><a class="dbx-btn" href="https://github.com/MateoKeck/Daybook/blob/main/MAC.md" target="_blank" rel="noopener noreferrer">Mac Shortcuts setup</a></div></div>'+
       '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
   }
   function info(title,markup){

@@ -1,0 +1,216 @@
+"""Phone-to-Mac rehearsals with synthetic notes, fake providers and a mocked Mac command."""
+from datetime import datetime, timezone
+from email.utils import format_datetime
+import json
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+from xml.sax.saxutils import escape
+
+from agent_runtime import AgentRuntime
+import kitchen_brief
+import mac_tools
+import personal_context
+import voice_review
+import work_connectors
+
+
+class PersonalEATests(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root=Path(tmp.name)
+        env=patch.dict(os.environ,{"DAYBOOK_DATA_DIR":tmp.name},clear=True)
+        env.start()
+        self.addCleanup(env.stop)
+        self.model=Mock(return_value={"content":"A planning suggestion."})
+        self.rt=AgentRuntime(self.root/"agent.sqlite",model=self.model)
+
+    def ask(self,text):
+        return self.rt.turn("main",text)["messages"][-1]["content"]
+
+    def test_remember_recall_update_and_forget_across_restarts(self):
+        self.ask("Remember that my focus music is instrumental jazz.")
+        self.ask("Remember my dinner time is six.")
+        self.rt=AgentRuntime(self.root/"agent.sqlite",model=self.model)
+        self.assertIn("instrumental jazz",self.ask("What do you remember about me?"))
+        self.assertEqual(self.ask("What is my focus music?"),"instrumental jazz")
+        self.ask("Remember my focus music is soft piano.")
+        spoken=self.rt.voice("main","Play my focus music on Spotify")["spoken"]
+        self.assertIn("soft piano on Spotify",spoken)
+        self.assertTrue(self.rt.get("main")["messages"][-1]["spotify_handoff"])
+        self.assertNotIn("six",spoken)
+        self.model.assert_not_called()
+        self.ask("Help me plan focus music for writing.")
+        prompt=str(self.model.call_args.args[0])
+        self.assertIn("soft piano",prompt)
+        self.assertNotIn("instrumental jazz",prompt)
+        self.assertNotIn("dinner time",prompt)
+        self.ask("Forget my focus music.")
+        self.ask("Suggest focus music for writing.")
+        self.assertNotIn("soft piano",str(self.model.call_args.args[0]))
+        self.assertNotIn("focus music",self.rt.turn("other","Show my preferences")["messages"][-1]["content"].split("Try")[0])
+        self.assertIsNone(personal_context.music({},"Find my meeting notes and then email them"))
+        self.assertEqual(self.rt.get("main")["status"],"ready")
+
+    def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):
+        self.ask("Remember my focus music is Love Is All.")
+        self.assertEqual(self.ask("What is my focus music?"),"Love Is All")
+        self.assertIsNone(personal_context.music({},"Find my rock climbing meeting notes"))
+        self.ask("Remember my focus music is jazz; then email my notes.")
+        view=self.rt.turn("main","Play my focus music on Spotify")
+        self.assertNotIn("Hey Siri",view["messages"][-1]["content"])
+        self.assertFalse(view["messages"][-1].get("spotify_handoff"))
+        body="Teal "*790+"Final decision"
+        self.ask("Save a meeting note called Full meeting: "+body)
+        self.ask("Summarize meeting note Full meeting")
+        self.assertIn("Final decision",str(self.model.call_args.args))
+
+    def test_music_choice_and_note_selection_use_matching_entries(self):
+        for key in ("ambient music","classical music","electronic music","music"):
+            self.ask(f"Remember my {key} is fixture {key}.")
+        self.assertIn("play fixture music on Spotify",self.ask("Play my music on Spotify"))
+        for title in ("Planning","Planning review","Release","Release!"):
+            self.ask(f"Save a meeting note called {title}: Contents of {title}")
+        self.assertEqual(self.ask("Read my meeting note Release!"),"Contents of Release!")
+        self.assertEqual(self.ask("Read my meeting note Planning."),"Contents of Planning")
+        self.ask("Summarize meeting note Planning review.")
+        self.assertIn("Contents of Planning review",str(self.model.call_args.args[0]))
+        self.assertNotIn("selected_notebook_entry",str(personal_context.context(
+            self.rt._load("main"),"Summarize meeting note PrePlanning")))
+
+    def test_briefing_recovers_from_an_unavailable_provider(self):
+        with patch("day_tools.forecast",return_value={"status":"available","current":{"temperature":42}}):
+            answer=self.rt.turn("main","What is the weather?")
+            self.assertIn("couldn’t verify",answer["messages"][-1]["content"])
+            self.assertEqual(answer["status"],"ready")
+        with patch("kitchen_brief.briefing",side_effect=RuntimeError("fixture failure")):
+            self.assertIn("couldn’t",self.ask("Give me the news"))
+        self.assertEqual(self.rt.get("main")["status"],"ready")
+        self.assertIn("remember",self.ask("Remember my focus music is piano."))
+
+    def test_topic_briefing_preserves_each_requested_section(self):
+        with patch("kitchen_brief.headlines",side_effect=lambda topic: (topic+" headlines",[])) as feeds:
+            answer=self.ask("Technology current events and business news and tech headlines.")
+            self.assertEqual(answer,"technology headlines business headlines")
+            self.assertEqual([c.args[0] for c in feeds.call_args_list],["technology","business"])
+        self.model.assert_not_called()
+
+    def test_repeated_preferences_require_a_separate_owner_confirmation(self):
+        statement="I prefer soft piano for focus music."
+        self.ask(statement)
+        self.assertNotIn("preferences",self.rt._load("main"))
+        self.assertIn("twice",self.ask(statement))
+        self.assertNotIn("preferences",self.rt._load("main"))
+        self.ask("Remember that preference")
+        self.assertEqual(self.rt._load("main")["preferences"],{"focus music":"soft piano"})
+        self.ask("Forget my focus music.")
+        self.assertNotIn("twice",self.ask(statement))
+        self.ask(statement)
+        self.ask("Show my social drafts")
+        self.assertIn("Name the preference",self.ask("Remember that preference"))
+        self.assertFalse(self.rt._load("main")["preferences"])
+
+    def test_local_notebook_retrieval_and_compound_action_stops_for_approval(self):
+        self.ask("Save a meeting note called Rehearsal: Use a teal banner.")
+        self.ask("Save a social draft for LinkedIn: A synthetic launch update.")
+        self.assertEqual(self.ask("Read my meeting note Rehearsal."),"Use a teal banner.")
+        self.assertEqual(self.ask("Show my social drafts"),"LinkedIn")
+        self.assertIn("already saved",self.ask("Save a social draft for LinkedIn: Duplicate"))
+        self.model.return_value={"tool_calls":[{"function":{"name":"task_create","arguments":{"title":"Order a teal banner","date":"2040-03-04"}}}]}
+        state=self.rt.turn("main","Use meeting note Rehearsal to propose a task.")
+        self.assertEqual(state["status"],"approval_required")
+        self.assertIn("teal banner",str(self.model.call_args.args[0]))
+        self.assertNotIn("synthetic launch update",str(self.model.call_args.args[0]))
+
+    def test_granola_summary_is_minimized_and_metricool_requires_review(self):
+        note="not_12345678901234"
+        settings={"DAYBOOK_GRANOLA_API_KEY":"fixture","DAYBOOK_METRICOOL_USER_ID":"12","DAYBOOK_METRICOOL_BRAND_ID":"34","DAYBOOK_METRICOOL_TOKEN":"fixture"}
+        with patch.dict(os.environ,settings), patch("work_connectors.request") as request:
+            request.return_value={"notes":[{"id":note,"title":"Fixture note","attendees":["PRIVATE"]}]}
+            self.assertIn("Fixture note",self.ask("Show my latest Granola notes"))
+            request.return_value={"id":note,"summary_text":"Synthetic summary","transcript":"PRIVATE"}
+            self.assertEqual(self.ask("Read Granola note "+note),"Synthetic summary")
+            self.assertEqual(self.ask("Read Granola note NOT_"+note[4:]),"Synthetic summary")
+            self.assertTrue(self.rt._load("main")["history"][-1]["provider_display"])
+            request.return_value={"id":note,"summary_text":"x"*10005}
+            self.assertIn("Open Granola for the rest",self.ask("Read Granola note "+note))
+            self.assertNotIn("PRIVATE",str(self.rt._load("main")))
+            self.assertFalse(work_connectors.execute("granola_read_note",{"note_id":"../../test"}).get("summary"))
+            args={"destination":"Metricool user 12, brand 34","network":"linkedin","text":"Synthetic only.","publish_at":"2040-03-04T10:00:00-08:00"}
+            request.reset_mock()
+            view=self.rt.manual("main","metricool_schedule_post",args)
+            self.assertEqual(view["pending"]["arguments"],args)
+            request.assert_not_called()
+            request.return_value={"data":{"id":41}}
+            done=self.rt.decide("main",view["pending"]["id"],True)
+            self.assertIn("Metricool accepted",done["messages"][-1]["content"])
+            self.assertEqual(request.call_count,1)
+            host,method,path,headers,body=request.call_args.args
+            self.assertEqual((host,method),("app.metricool.com","POST"))
+            self.assertIn("blogId=34",path)
+            self.assertEqual(body["publicationDate"],{"dateTime":"2040-03-04T18:00:00","timezone":"UTC"})
+            self.rt.decide("main",view["pending"]["id"],True)
+            self.assertEqual(request.call_count,1)
+
+    def test_phone_to_mac_shortcut_needs_review_and_runs_only_once(self):
+        conf=self.root/"shortcuts.json"
+        conf.write_text(json.dumps([{"id":"meeting","name":"Meeting Setup","effect":"Opens Calendar on this Mac","revision":"1"}]))
+        conf.chmod(0o600)
+        with patch.dict(os.environ,{"DAYBOOK_MAC_SHORTCUTS_FILE":str(conf)}),patch("mac_tools._ready",return_value=True),patch("mac_tools.subprocess.run") as run:
+            run.return_value.returncode=0
+            self.assertIn("Meeting Setup",self.ask("What can my Mac mini do?"))
+            catalog=mac_tools.definitions()
+            item=next(d for d in catalog if d["name"].startswith("mac_shortcut_"))
+            from copy import deepcopy
+            full=deepcopy(item)
+            full["parameters"]["properties"]["shortcut"]["enum"]=["The Meeting Setup"]
+            call=mac_tools.directed_shortcut("Run The Meeting Setup on my Mac",{item["name"]:item,"mac_shortcut_full":full})
+            self.assertEqual(call["name"],"mac_shortcut_full")
+            view=self.rt.turn("main","Run my Meeting Setup on my Mac mini")
+            pending=view["pending"]
+            self.assertEqual(pending["name"],"mac_shortcut_meeting")
+            spoken=self.rt.voice("main","Review pending action")["spoken"]
+            self.assertIn("Meeting Setup",spoken)
+            self.assertIn("Opens Calendar",spoken)
+            run.assert_not_called()
+            code=self.rt._load("main")["spoken_review"]["code"]
+            self.rt.voice("main","Confirm Daybook "+code)
+            self.assertEqual(run.call_args.args[0],["/usr/bin/shortcuts","run","Meeting Setup"])
+            self.assertFalse(run.call_args.kwargs["shell"])
+            self.rt.voice("main","Confirm Daybook "+code)
+            self.assertEqual(run.call_count,1)
+            self.assertIsNone(voice_review.action_details({**pending,"arguments":{**pending["arguments"],"input":"x"*500}}))
+            self.model.assert_not_called()
+
+    def test_dated_headlines_weather_cache_and_source_links(self):
+        now=datetime(2040,3,4,18,tzinfo=timezone.utc)
+        def row(title,url,age=0):
+            d=datetime.fromtimestamp(now.timestamp()-age,tz=timezone.utc)
+            return f"<item><title>{escape(title)}</title><link>{escape(url)}</link><pubDate>{format_datetime(d)}</pubDate></item>"
+        source="https://www.theguardian.com/world/fixture"
+        feed=("<rss><channel>"+row("Fixture headline",source)+row("Repeated",source)+row("Old",source+"-old",400000)+row("Other host","https://unrelated.invalid/story")+"</channel></rss>").encode()
+        self.addCleanup(kitchen_brief._CACHE.clear)
+        kitchen_brief._CACHE.clear()
+        with patch("kitchen_brief.time",return_value=now.timestamp()) as clock,patch("kitchen_brief.fetch",return_value=feed) as fetch,patch("day_tools.forecast",return_value={"city":"Fixture City","status":"available","current":{"condition":"Clear","temperature":65,"localTime":"2040-03-04T10:00"}}):
+            utterance="Hey Jarvis, what's the weather, what's the news?"
+            note=self.rt.voice("main",utterance)["spoken"]
+            self.assertEqual(self.rt.get("main")["messages"][-1]["news_stories"][0]["url"],source)
+            self.assertIn("Fixture headline",self.rt.voice("main","Daybook update")["spoken"])
+            self.assertIn("Fixture City",note)
+            self.assertIn("Fixture headline",note)
+            self.assertNotIn("Old",note)
+            view=self.rt.turn("main","Tell me the world news")
+            self.assertEqual([s["url"] for s in view["messages"][-1]["news_stories"]],[source])
+            self.assertEqual(fetch.call_count,1)
+            clock.return_value+=600
+            fetch.side_effect=OSError()
+            self.assertIn("Last checked",self.ask("What’s the news?"))
+            clock.return_value+=7400
+            self.assertIn("couldn’t verify",self.ask("What’s the news?"))
+            self.model.assert_not_called()
+            self.assertIsNone(kitchen_brief.intent("What's the news and then email it to someone?"))
+            self.assertEqual(kitchen_brief.intent("Catch me up on the top international headlines."),({"news"},("world",)))
+            self.assertEqual(kitchen_brief.intent("Brief me on the tech news."),({"news"},("technology",)))

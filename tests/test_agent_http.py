@@ -89,6 +89,43 @@ class AgentHTTPTests(unittest.TestCase):
         self.assertIn("31 exercise minutes",self.api("/api/fitness/brief")[1]["spoken"])
         self.assertEqual(self.api("/api/agent")[1]["messages"],[])
 
+    def test_watch_dictation_reviews_and_runs_one_registered_mac_shortcut(self):
+        config=self.root/"allowed-shortcuts.json"
+        config.write_text(json.dumps([{"id":"meeting","name":"Meeting Setup","effect":"Opens Calendar","revision":"1"}]))
+        config.chmod(0o600)
+        def say(text):
+            code,result=self.api("/api/agent/voice",{"text":text})
+            self.assertEqual(code,200)
+            return result
+        with patch.dict(os.environ,{"DAYBOOK_MAC_SHORTCUTS_FILE":str(config)}), \
+                patch("mac_tools._ready",return_value=True),patch("mac_tools.subprocess.run") as runner:
+            runner.return_value.returncode=0
+            self.assertTrue(say("Run my Meeting Setup on my Mac mini")["accepted"])
+            deadline=monotonic()+4
+            while self.api("/api/agent")[1]["status"]=="busy" and monotonic()<deadline:
+                sleep(.02)
+            runner.assert_not_called()
+            self.assertIn("Opens Calendar",say("Review pending action")["spoken"])
+            digits=self.http.agent._load("main")["spoken_review"]["code"]
+            self.assertTrue(say("Confirm Daybook "+digits)["accepted"])
+            self.assertEqual(runner.call_args.args[0],["/usr/bin/shortcuts","run","Meeting Setup"])
+            self.assertFalse(say("Confirm Daybook "+digits)["accepted"])
+            self.assertEqual(runner.call_count,1)
+            self.assertEqual(self.steps,0)
+
+    def test_deferred_capture_from_phone_and_voice_never_calls_a_write_capable_model(self):
+        before=self.api("/api/workspace")[1]["state"]
+        turn="Remind me to call the fixture office but don’t save it yet"
+        status,view=self.api("/api/agent/turn",{"session_id":"main","text":turn})
+        self.assertEqual((status,view["status"],view["pending"]),(200,"ready",None))
+        self.assertIn("unsaved",view["messages"][-1]["content"])
+        voice="Please create a work task to read the fixture notes do not add this task"
+        _,speech=self.api("/api/agent/voice",{"session_id":"main","text":voice,"request_id":"deferred-fixture"})
+        self.assertIn("unsaved",speech["spoken"])
+        self.assertTrue(self.api("/api/agent/voice",{"text":voice,"request_id":"deferred-fixture"})[1]["duplicate"])
+        self.assertEqual(self.api("/api/workspace")[1]["state"],before)
+        self.assertEqual(self.steps,0)
+
     def test_retried_phone_capture_writes_one_task_and_uses_no_model(self):
         body = {"session_id":"main","request_id":"fixture-task-labels",
                 "text":"Add a work task to buy test labels tomorrow"}

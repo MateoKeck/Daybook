@@ -85,7 +85,7 @@ _CORE = [
 
 
 def _extra_modules():
-    for name in ("reservation_tools", "day_tools", "office_tools", "mac_tools", "assistant_providers", "home_tools", "shopping", "extensions"):
+    for name in ("reservation_tools", "day_tools", "office_tools", "mac_tools", "assistant_providers", "home_tools", "shopping", "work_connectors", "extensions"):
         try:
             yield importlib.import_module(name)
         except ModuleNotFoundError as exc:

@@ -49,11 +49,27 @@ class RoutingTests(unittest.TestCase):
                          [("buy synthetic labels","Work","2027-02-17")])
         self.assertEqual(self.requests,[])
         for text in ("Add a task to buy labels and then email Alex","Add a task to call her on Friday",
+                     "Add a task to buy milk but do not save it yet","Add a task to buy milk don’t add it yet",
                      "Add a task to buy milk. Do not save it yet.","Add a task to call Alex in eleven days",
                      "Add a task to check fixtures within twenty-six business days",
                      "Add a task to get labels at 8","Add a task to order labels on 2027-02-31",
                      "Ask Claude to add a task to buy milk"):
             self.assertIsNone(request_routing.capture(text),text)
+
+    def test_capture_restrictions_are_distinct_from_task_content(self):
+        for text in ("Remind me to never add sugar", "Remind me to say don’t save it yet",
+                     "Open the memo called Expense Sheet but do not save it", "Explain task management but don't save it"):
+            self.assertFalse(request_routing.defers_capture(text),text)
+        for text in ("Remind me to call mom don't save it", "Please add a task to buy milk, but don't save it",
+                     "Task: check synthetic labels without saving it", "Create a personal reminder to call Ana; never add this reminder"):
+            self.assertTrue(request_routing.defers_capture(text),text)
+
+    def test_spoken_capture_examples_match_browser_behavior(self):
+        fixture=Path(__file__).with_name("fixtures")/"capture-phrases.json"
+        for intent,phrases in json.loads(fixture.read_text()).items():
+            for phrase in phrases:
+                with self.subTest(phrase=phrase):
+                    self.assertEqual(request_routing.defers_capture(phrase),intent=="defer")
 
     def test_fast_question_sends_one_read_only_schema_and_no_previous_turn(self):
         self.runtime.turn("main","Add a task to wrap the synthetic parcel")

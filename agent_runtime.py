@@ -10,6 +10,8 @@ import sqlite3
 
 import followthrough
 import request_routing
+import personal_context
+import kitchen_brief
 from threading import Thread
 from time import time
 from urllib.error import HTTPError
@@ -55,7 +57,7 @@ def local_clock():
 # when no tool was called, and keep actual execution status separate in message detail.
 CLAIMS = {
     "email_send mac_mail_send send": r"sent|emailed|messaged|delivered",
-    "calendar_create calendar_update local_event_create local_event_update task_reschedule goal_check_in": r"scheduled|rescheduled",
+    "metricool_schedule_post calendar_create calendar_update local_event_create local_event_update task_reschedule goal_check_in": r"scheduled|rescheduled",
     "book_restaurant": r"booked|reserved|confirmed",
     "calendar_delete cancel_restaurant": r"cancelled|canceled",
     "file_create file_replace docx_create xlsx_create task_create task_complete task_reschedule calendar_create calendar_update local_event_create local_event_update": r"saved|created|added|updated|edited",
@@ -342,7 +344,7 @@ class AgentRuntime:
         s["executing"] = None
         self._save(s)
 
-    def _history_window(self, history, started_at):
+    def _history_window(self, history, started_at, context=None):
         # Trim only at user-turn boundaries so results stay attached to their calls.
         length, start = 0, 0
         for i in range(len(history) - 1, -1, -1):
@@ -352,7 +354,10 @@ class AgentRuntime:
                 if length >= 45000:
                     break
         messages = [{"role": "system", "content": SYSTEM + "\nLocal time at the start of this run: " + started_at}]
+        last_user = next((i for i in reversed(history) if i["role"]=="user"),None)
         for item in history[start:]:
+            if item.get("personal_control"):
+                continue
             if item.get("provider_display"):
                 # The external text is already present in the untrusted tool result.
                 messages.append({"role": "assistant", "content": "I displayed the provider response."})
@@ -362,6 +367,10 @@ class AgentRuntime:
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
                                            "execution_status": item.get("outcome", "reported")})
             messages.append(message)
+            if item is last_user and context:
+                messages.extend([{"role":"assistant","content":"","tool_calls":[{"type":"function",
+                    "function":{"name":"personal_context","arguments":{}}}]},
+                    {"role":"tool","tool_name":"personal_context","content":pack({"tool_data":context})}])
         return messages
 
     @staticmethod
@@ -389,7 +398,7 @@ class AgentRuntime:
         name = last.get("tool_name", "")
         content = last["content"]
         display = {"role": "assistant", "content": content}
-        external = name in {*APIS, "home_read_state", "home_set_light"} or name.startswith("app_")
+        external = name in {*APIS, "home_read_state", "home_set_light", "granola_list_notes", "granola_read_note"} or name.startswith("app_")
         if external:
             display["provider_display"] = True
         if name in {*APIS, "prepare_assistant_handoff"}:
@@ -402,6 +411,26 @@ class AgentRuntime:
                 display["content"] = f"Added {task['title']} to your {task.get('scope','Personal').lower()} list for {timing}."
             elif receipt.get("error"):
                 display["content"] = receipt["error"]
+        elif name.startswith("mac_shortcut_"):
+            receipt = json.loads(content)
+            display["content"] = (f"The Mac finished running {receipt['shortcut']}."
+                                  if receipt.get("status")=="shortcut_finished" else
+                                  receipt.get("error") or "The shortcut has no confirmed completion.")
+        elif name in {"granola_list_notes","granola_read_note","metricool_schedule_post"}:
+            receipt = json.loads(content)
+            if receipt.get("error"):
+                display["content"] = str(receipt["error"])
+            elif name == "granola_list_notes":
+                lines = [n["title"]+" ("+n["id"]+")" for n in receipt.get("notes",[])]
+                display["content"] = "\n".join(lines) or "No recent Granola meeting summaries."
+            elif name == "granola_read_note":
+                display["content"] = receipt.get("summary") or "No summary is available."
+                if receipt.get("truncated"):
+                    display["content"] += "\nOpen Granola for the rest of this summary."
+            elif receipt.get("status")=="scheduled":
+                display["content"] = f"Metricool accepted the {receipt['network']} post for {receipt['publish_at']}. Post ID {receipt['post_id']}."
+            elif receipt.get("status")=="declined":
+                display["content"] = "Kept the post in Daybook."
         elif external or name == shopping.NAME:
             receipt = json.loads(content)
             status = receipt.get("status")
@@ -427,8 +456,37 @@ class AgentRuntime:
             s.update(queue=[], pending=None, manual=False, status="ready", detail="", preauth=None)
             self._save(s)
             return
+        last_user = next((m for m in reversed(s["history"]) if m["role"]=="user"),None)
+        if not s.get("work") and last_user and last_user is s["history"][-1] and not s["queue"]:
+            if request_routing.defers_capture(last_user["content"]):
+                s["history"].append({"role":"assistant","content":"I’ll leave that unsaved."})
+                s.update(status="ready",detail="",preauth=None,manual=False)
+                self._save(s)
+                return
+            briefing = kitchen_brief.intent(last_user["content"])
+            if briefing:
+                last_user["personal_control"] = True
+                try:
+                    report = kitchen_brief.briefing(briefing)
+                except Exception:
+                    report = {"content":"I couldn’t finish the briefing. You can ask again.", "news_stories":[]}
+                s["history"].append({"role":"assistant","personal_control":True,**report})
+                s.update(status="ready",detail="",preauth=None,manual=False)
+                self._save(s)
+                return
+            answer = personal_context.command(s, last_user["content"])
+            if answer is not None:
+                last_user["personal_control"] = True
+                s["history"].append({"role":"assistant","content":answer,"personal_control":True,
+                                     "spotify_handoff":answer.startswith("Say to Siri:") and personal_context.music(s,last_user["content"])==answer})
+                s.update(status="ready",detail="",preauth=None,manual=False)
+                self._save(s)
+                return
+        context = personal_context.context(s,last_user["content"]) if last_user else {}
         definitions = self._definitions(s)
         import home_tools
+        import mac_tools
+        import work_connectors
         import shopping
         from assistant_providers import APIS, directed_call
         if not s["queue"] and s["history"] and s["history"][-1]["role"] == "user":
@@ -458,6 +516,17 @@ class AgentRuntime:
             call = None if goal else directed_call(text, definitions) or home_tools.directed_call(text, definitions)
             if not goal and not call and "task_create" in definitions:
                 call = request_routing.capture(text)
+            if not goal and not call:
+                call = mac_tools.directed_shortcut(text,definitions) or work_connectors.directed_call(text,definitions)
+            if not goal and not call and re.fullmatch(r"what can my (?:mac(?: mini)?|computer) do[?!]?",text.strip(),re.I):
+                names = [d["parameters"]["properties"]["shortcut"]["enum"][0] for n,d in definitions.items()
+                         if n.startswith(mac_tools.PREFIX) and d.get("available",True)]
+                answer = ("Available Mac shortcuts: "+", ".join(names)+". Say “Run” and the shortcut name followed by “on my Mac.”"
+                          if names else "No Mac shortcuts are enabled. Open the Mac Shortcuts setup guide in Apps & agents.")
+                s["history"].append({"role":"assistant","content":answer})
+                s.update(status="ready",detail="",preauth=None,manual=False)
+                self._save(s)
+                return
             if not call and shopping.NAME in definitions and not os.getenv("DAYBOOK_OLLAMA_MODEL"):
                 query = shopping.directed_query(text)
                 if query:
@@ -498,9 +567,9 @@ class AgentRuntime:
                 important = definition.get("requires_approval") is not False
                 mutates = important or definition.get("mutates") is True or name == "task_create"
                 retrieved = any(m["tool_name"].startswith("app_") or m["tool_name"] in {
-                    "follow_context", "home_read_state", "inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
+                    "follow_context", "granola_list_notes", "granola_read_note", "home_read_state", "inbox_search", "inbox_read", "file_read", "contacts_lookup", *APIS}
                                 for m in self._turn_results(s))
-                if mutates and retrieved:
+                if mutates and (retrieved or (context and not s["manual"])):
                     important = True
                 if important and (s["preauth"] is None or pack(s["preauth"]) != pack(call)):
                     s.update(pending={"id": uuid4().hex, **call}, status="approval_required",
@@ -528,7 +597,7 @@ class AgentRuntime:
                 return
             try:
                 history = s["history"][recent:] if task_only else s["history"]
-                messages = self._history_window(history, started_at)
+                messages = self._history_window(history, started_at, None if task_only else context)
                 tools = list(definitions.values())
                 if fast_model:
                     try:
@@ -672,7 +741,8 @@ class AgentRuntime:
             return self._voice_ack(sid, key, True) if key else self._voice_busy()
 
         worker = self._start_voice(sid, key)
-        worker.join(timeout=0.75)
+        # Weather and news are bounded read-only fetches. Give the kitchen shortcut time to speak the result.
+        worker.join(timeout=14 if kitchen_brief.intent(text) else 0.75)
         return self._voice_ack(sid, key, False)
 
     @staticmethod

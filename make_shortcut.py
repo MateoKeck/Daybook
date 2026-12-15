@@ -29,17 +29,18 @@ def variable(uid, name):
     return {"WFSerializationType": "WFTextTokenAttachment", "Value": output(uid, name)}
 
 
-def workflow():
+def workflow(*, kitchen=False):
     speech, response, spoken = [str(uuid4()).upper() for _ in range(3)]
     dictated = token("\ufffc", {"{0, 1}": output(speech, "Dictated Text")})
+    request_text = token("What is the weather and the news?") if kitchen else dictated
     body = {"WFSerializationType": "WFDictionaryFieldValue", "Value": {
-        "WFDictionaryFieldValueItems": [item("text", dictated), item("session_id", token("main"))]}}
+        "WFDictionaryFieldValueItems": [item("text", request_text), item("session_id", token("main"))]}}
     return {
         "WFWorkflowTypes": ["WatchKit"], "WFWorkflowHasShortcutInputVariables": False,
         "WFWorkflowInputContentItemClasses": [], "WFWorkflowOutputContentItemClasses": [],
         "WFWorkflowIcon": {"WFWorkflowIconStartColor": 463140863, "WFWorkflowIconGlyphNumber": 59511},
         "WFWorkflowActions": [
-            action("dictatetext", UUID=speech),
+            *([] if kitchen else [action("dictatetext", UUID=speech)]),
             action("downloadurl", UUID=response, WFURL="https://daybook.invalid/api/agent/voice",
                    WFHTTPMethod="POST", WFHTTPBodyType="JSON", WFJSONValues=body),
             action("getvalueforkey", UUID=spoken, WFGetDictionaryValueType="Value", WFDictionaryKey="spoken",
@@ -90,15 +91,17 @@ def share_workflow():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--share", action="store_true", help="Generate the Share to Jarvis Share Sheet shortcut.")
+    style = parser.add_mutually_exclusive_group()
+    style.add_argument("--kitchen", action="store_true", help="Generate a single-phrase weather and news shortcut without dictation.")
+    style.add_argument("--share", action="store_true", help="Generate the Share to Jarvis Share Sheet shortcut.")
     parser.add_argument("--sign", action="store_true", help="Use Apple's shortcuts sign command on this Mac.")
     parser.add_argument("--output", type=Path, help="Destination for the new .shortcut file.")
     args = parser.parse_args()
-    name = "Share to Jarvis" if args.share else "Ask Daybook"
+    name = "Share to Jarvis" if args.share else "Kitchen Brief" if args.kitchen else "Ask Daybook"
     output = args.output or Path(name + (".shortcut" if args.sign else " unsigned.shortcut"))
     if output.exists():
         parser.error("Destination already exists. Choose a new --output path.")
-    unsigned = plistlib.dumps(share_workflow() if args.share else workflow(), fmt=plistlib.FMT_BINARY)
+    unsigned = plistlib.dumps(share_workflow() if args.share else workflow(kitchen=args.kitchen), fmt=plistlib.FMT_BINARY)
     if args.sign:
         if platform.system() != "Darwin" or not shutil.which("shortcuts"):
             parser.error("Signing requires the Shortcuts command on macOS.")

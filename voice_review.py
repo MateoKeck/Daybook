@@ -41,6 +41,15 @@ def action_details(pending):
             detail += "Close this goal and stop its check-in and email watch."
         return detail if len(detail) <= 500 else None
 
+    if name.startswith("mac_shortcut_"):
+        fields = {"shortcut","effect","configuration"}
+        if set(args) not in (fields,fields|{"input"}) or not all(isinstance(v,str) and v.strip() and v.isprintable() for v in args.values()):
+            return None
+        if not re.fullmatch(r"[0-9a-f]{64}", args["configuration"]):
+            return None
+        detail = f"Run the shortcut {args['shortcut']} on your Mac. Its configured effect is: {args['effect']}."
+        detail += " Input begins. "+args["input"]+" End of input." if "input" in args else " No text input."
+        return detail if len(detail)<=500 else None
     if name == "home_set_light" and set(args) == {"hub", "entity", "state"}:
         if (args["state"] in {"on", "off"} and isinstance(args["hub"], str) and args["hub"].isprintable()
                 and isinstance(args["entity"], str) and re.fullmatch(r"light\.[a-z0-9_]{1,100}", args["entity"])):

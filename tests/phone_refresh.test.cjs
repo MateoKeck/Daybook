@@ -36,7 +36,7 @@ function fixture() {
   };
   const listen = (name, callback) => listeners.set(name, callback);
   const document = { hidden: false, querySelector: () => null, getElementById: () => pane, addEventListener: listen };
-  const window = { DB: { today: () => '2030-12-01', save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
+  const window = { DB: { today: () => '2030-12-01', uid: require('node:crypto').randomUUID, save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
   const location = { hash: '#assistant' };
   let nextTimer = 0;
   const context = vm.createContext({
@@ -315,4 +315,118 @@ test('fitness connections show a private readout and a setup path to the officia
   assert.match(f.pane.innerHTML,/Show fitness brief/);
   assert.match(f.pane.innerHTML,/FITNESS\.md/);
   assert.match(f.pane.innerHTML,/Prepare Strava question/);
+});
+
+test('phone shows trusted story links and an official Spotify handoff', async () => {
+  const f=fixture();
+  f.render();
+  await f.deliver('ready',[{role:'assistant',content:'Fixture brief',spotify_handoff:true,news_stories:[
+    {title:'World <story>',url:'https://www.theguardian.com/world/fixture',published:'2040-03-04T18:00:00Z'},
+    {title:'Ignore external link',url:'https://other.invalid/story',published:'2040-03-04T18:00:00Z'}
+  ]}]);
+  assert.match(f.pane.innerHTML,/World &lt;story&gt;/);
+  assert.match(f.pane.innerHTML,/Open Spotify/);
+  assert.doesNotMatch(f.pane.innerHTML,/other\.invalid/);
+});
+
+test('phone routes an explicitly named Mac shortcut when the local model is off', async () => {
+  const f=fixture();
+  f.render();
+  await f.deliver('ready');
+  f.status.assistant={enabled:false};
+  f.ask('Run my Meeting Setup on my Mac mini');
+  await new Promise(setImmediate);
+  const request=f.requests.find(r=>r.method==='POST');
+  assert.equal(request.route,'/api/agent/turn');
+  assert.equal(JSON.parse(request.body).text,'Run my Meeting Setup on my Mac mini');
+});
+
+test('hosted task capture respects an explicit request to leave it unsaved', async () => {
+  for(const text of [
+    'Add a task to buy milk but do not save it yet',
+    "Remind me to call mom don't save it",
+    'Add a task to call the fixture office do not add this task',
+    'Remind me to call Ana, but do not save it.'
+  ]){
+    const f=fixture();
+    f.status.backend=false;
+    f.ask(text);
+    await new Promise(setImmediate);
+    f.render();
+    assert.match(f.pane.innerHTML,/I’ll leave that unsaved/,text);
+    assert.doesNotMatch(f.pane.innerHTML,/(?:Task|Reminder) added/);
+  }
+});
+
+test('a connected phone uses the shared conversation for a deferred reminder', async () => {
+  const f=fixture();
+  f.status.assistant={enabled:true};
+  f.render();
+  await f.deliver('ready');
+  const text="Remind me to call the fixture office but don’t save it yet";
+  f.ask(text);
+  await new Promise(setImmediate);
+  const writes=f.requests.filter(r=>r.method==='POST');
+  assert.deepEqual(writes.map(w=>w.route),['/api/agent/turn']);
+  assert.equal(JSON.parse(writes[0].body).text,text);
+  await f.deliver('ready',[{role:'user',content:text},{role:'assistant',content:'I’ll leave that unsaved.'}],null,writes[0]);
+  assert.match(f.pane.innerHTML,/I’ll leave that unsaved/);
+});
+
+test('negative phrases inside the content are saved as reminders and tasks', async () => {
+  for(const [text,kind] of [
+    ['Remind me to never add sugar to the cake','Reminder'],
+    ["Add a task to read the memo called don't save it",'Task'],
+    ["Remind me to say don’t save it yet",'Reminder']
+  ]){
+    const f=fixture();
+    f.status.backend=false;
+    f.ask(text);
+    await new Promise(setImmediate);
+    f.render();
+    assert.ok(f.pane.innerHTML.includes(kind+' added for'),text);
+    assert.doesNotMatch(f.pane.innerHTML,/I’ll leave that unsaved/);
+  }
+});
+
+test('hosted capture uses the same spoken examples as the Mac and Watch', async () => {
+  const corpus=JSON.parse(readFileSync(join(__dirname,'fixtures','capture-phrases.json'),'utf8'));
+  for(const [intent,phrases] of Object.entries(corpus)){
+    for(const text of phrases){
+      const f=fixture();
+      f.status.backend=false;
+      f.ask(text);
+      await new Promise(setImmediate);
+      f.render();
+      assert.equal(f.pane.innerHTML.includes('I’ll leave that unsaved'),intent==='defer',text);
+      if(intent==='capture')assert.match(f.pane.innerHTML,/(?:Task|Reminder) added for/,text);
+    }
+  }
+});
+
+test('each requested news section retains its links on the phone', async () => {
+  const f=fixture();
+  f.render();
+  const stories=Array.from({length:12},(_,i)=>({title:'Fixture headline '+(i+1),url:'https://www.theguardian.com/world/fixture-'+i,published:'2040-03-04T18:00:00Z'}));
+  await f.deliver('ready',[{role:'assistant',content:'Four news sections',news_stories:stories}]);
+  for(const story of stories)assert.ok(f.pane.innerHTML.includes('href="'+story.url+'"'),story.title);
+});
+
+test('hosted news keeps the question and response in the same conversation', async () => {
+  const f=fixture();
+  f.status.backend=false;
+  f.ask('What is the news?');
+  await new Promise(setImmediate);
+  f.render();
+  const question=f.pane.innerHTML.indexOf('What is the news?');
+  assert.ok(question>=0);
+  assert.ok(f.pane.innerHTML.indexOf('Open your Mac-backed Assistant for a dated spoken briefing')>question);
+});
+
+test('finding rock climbing notes in the hosted edition never offers Spotify', async () => {
+  const f=fixture();
+  f.status.backend=false;
+  f.ask("Find my rock climbing meeting notes");
+  await new Promise(setImmediate);
+  assert.doesNotMatch(f.pane.innerHTML,/Hey Siri, play|Open Spotify/);
 });
