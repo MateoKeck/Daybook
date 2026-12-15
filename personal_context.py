@@ -102,7 +102,8 @@ def save_preference(state,key,value):
 
 def command(state, text):
     clean = text.strip()
-    if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I) and COMPOUND_PREFERENCE.search(clean):
+    unquoted = re.sub(r'''"[^"]*(?:"|$)|“[^”]*(?:”|$)|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''', " quoted ", clean)
+    if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I) and COMPOUND_PREFERENCE.search(unquoted):
         return "Please tell me the preference and the other request separately so I can handle both accurately."
     suggestion = learn(state,clean)
     if suggestion is not None:
