@@ -7,7 +7,7 @@ SAVE = re.compile(r"(?:please )?remember (?:that )?my (" + KEY + r"?) (?:is|are)
 FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 COMPOUND_PREFERENCE = re.compile(
     r"(?:and\s+|;\s*|\n\s*)(?:then\s+)?(?:please\s+)?"
-    r"(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|open|run|ask)\b",
+    r"(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|open|run|ask|play|save|capture|read|show)\s+\S",
     re.I,
 )
 GET = re.compile(r"what (?:is|are) my (" + KEY + r")[?!.]?", re.I)
