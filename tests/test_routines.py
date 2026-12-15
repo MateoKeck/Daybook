@@ -116,3 +116,39 @@ class RoutineTests(unittest.TestCase):
         self.assertIn("give me three agenda questions.", checklist)
         self.assertIn("Ollama", checklist)
         self.assertFalse(self.registry.calls)
+
+    def test_clarifications_keep_the_selected_note_and_exclude_other_conversations(self):
+        self.ask("Save a meeting note called Agenda: Fixture agenda details.")
+        self.ask("Teach my review routine to summarize meeting note Agenda.")
+        self.ask("Save this routine")
+        self.model.side_effect = [answer("Routine question: Which meeting?"), answer("ANSWER"),
+                                  answer("Routine question: Which time?"), answer("Here is your brief.")]
+        self.ask("Use my review routine")
+        fresh = AgentRuntime(self.db, model=self.model, registry=self.registry)
+        fresh.voice("main", "The Beta meeting")
+        inputs = self.model.call_args.args[0]
+        self.assertIn("Which meeting?", str(inputs))
+        self.assertIn("Fixture agenda details.", inputs[-1]["content"])
+        self.assertIn('"name":"review"', inputs[-1]["content"])
+        self.assertNotIn("Teach my review routine", str(inputs))
+        self.assertEqual(self.model.call_args_list[-2].args[1], [])
+        fresh.turn("main", "For this routine, noon.")
+        self.assertIn("The Beta meeting", str(self.model.call_args.args[0]))
+        self.assertEqual(self.model.call_count, 4)
+        self.model.side_effect = [answer("Which meeting?"), answer("NEW"), answer("Other topic.")]
+        fresh.turn("main", "Use my review routine")
+        fresh.turn("main", "Explain the seasons.")
+        self.assertNotIn("selected_routine", str(self.model.call_args.args[0]))
+
+    def test_plain_voice_confirmation_applies_to_each_new_draft(self):
+        def say(text):
+            return self.rt.voice("main", text)
+        say("Teach my morning routine to read my agenda.")
+        first = say("Save this routine")
+        self.assertTrue(say("Save this routine")["duplicate"])
+        self.ask("Teach my morning routine to list commitments.")
+        replacement = say("Save this routine")
+        self.assertFalse(replacement["duplicate"])
+        self.assertNotEqual(replacement["request_id"], first["request_id"])
+        self.assertIn("list commitments.", self.ask("Show my morning routine"))
+        self.model.assert_not_called()

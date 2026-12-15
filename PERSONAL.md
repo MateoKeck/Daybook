@@ -20,7 +20,7 @@ Try this in Assistant on your Mac, or speak each turn through the same [iPhone o
 2. Say **“Save my last two requests as my call prep routine.”** Daybook reads your directions back. For just the preceding request, say **“Save that as my call prep routine.”**
 3. Check the wording for names or dates that belong to only one meeting. To revise the entire draft, say **“Change the routine steps to review the meeting note for the current subject, list open commitments, and give me three questions.”**
 4. Say **“Save this routine”** as your next turn within 15 minutes. You can also say **“Discard routine draft.”**
-5. Say **“Run my call prep routine for tomorrow’s meeting with Alex.”** The local planner gets the reviewed instructions and current subject. Any email, calendar change, or other important action it proposes uses the ordinary exact-action review.
+5. Say **“Run my call prep routine for tomorrow’s meeting with Alex.”** The local planner gets the reviewed instructions and current subject. If it asks which meeting, answer directly or say **“For this routine, the afternoon meeting.”** Any email, calendar change, or other important action it proposes uses the ordinary exact-action review.
 
 To teach directly, say **“Teach my call prep routine to list open commitments and suggest three questions.”** This also lets you replace an existing routine after reviewing the new draft. **“Show my routines”** lists names. **“Show my call prep routine”** reads the saved instructions. **“Delete my call prep routine”** asks you to confirm removal.
 

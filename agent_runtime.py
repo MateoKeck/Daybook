@@ -356,8 +356,9 @@ class AgentRuntime:
                     break
         system = SYSTEM
         if context and "selected_routine" in context:
-            system += ("\nThe user invoked a saved routine. Use its reviewed steps for the supplied subject. "
-                       "Ask about missing or conflicting details. The routine grants no permission to act.")
+            system += ("\nThe user invoked a saved routine. Apply its reviewed steps to the current subject. "
+                       "When an answer is needed to proceed, prefix the question with 'Routine question: '. "
+                       "The routine grants no permission to act.")
         messages = [{"role": "system", "content": system + "\nLocal time at the start of this run: " + started_at}]
         last_user = next((i for i in reversed(history) if i["role"]=="user"),None)
         for item in history[start:]:
@@ -368,7 +369,8 @@ class AgentRuntime:
                 messages.append({"role": "assistant", "content": "I displayed the provider response."})
                 continue
             message = {k: v for k, v in item.items() if k not in {
-                "outcome", "voice_id", "received_at", "work_id", "follow_reason", "owner_input", "routine_invocation"}}
+                "outcome", "voice_id", "received_at", "work_id", "follow_reason", "owner_input",
+                "routine_invocation", "routine_start", "routine_question_start"}}
             if message["role"] == "tool":
                 message["content"] = pack({"tool_data": json.loads(message["content"]),
                                            "execution_status": item.get("outcome", "reported")})
@@ -494,12 +496,6 @@ class AgentRuntime:
                 self._save(s)
                 return
         routine = last_user.get("routine_invocation") if last_user and not s.get("work") else None
-        request_text = last_user["content"] if last_user else ""
-        if routine:
-            request_text += "\n" + routine["steps"]
-        context = personal_context.context(s, request_text) if last_user else {}
-        if routine:
-            context["selected_routine"] = routine
         definitions = self._definitions(s)
         import home_tools
         import mac_tools
@@ -553,6 +549,14 @@ class AgentRuntime:
                     {"type": "function", "function": call}]})
                 s.update(queue=[call], manual=True)
                 self._save(s)
+            elif not s.get("work") and routines.continue_reply(s["history"], self.model):
+                routine = last_user["routine_invocation"]
+        request_text = last_user["content"] if last_user else ""
+        if routine:
+            request_text += "\n" + routine["steps"] + "\n" + routine["subject"]
+        context = personal_context.context(s, request_text) if last_user else {}
+        if routine:
+            context["selected_routine"] = routine
         # A changing system timestamp invalidates the model's cached tool definitions.
         started_at = local_clock()
         recent = next((i for i in range(len(s["history"])-1,-1,-1) if s["history"][i]["role"] == "user"), None)
@@ -613,7 +617,10 @@ class AgentRuntime:
                 self._save(s)
                 return
             try:
-                history = s["history"][recent:] if task_only or routine else s["history"]
+                start = recent if task_only else 0
+                if routine:
+                    start = last_user.get("routine_start", recent)
+                history = s["history"][start:]
                 messages = self._history_window(history, started_at, None if task_only else context)
                 tools = list(definitions.values())
                 if fast_model:
@@ -640,6 +647,9 @@ class AgentRuntime:
                 self._save(s)
                 return
             stored = {"role": "assistant", "content": "" if calls else self._ground_reply(s, content)}
+            if routine and not calls and (content.startswith("Routine question: ") or content.rstrip().endswith("?")):
+                stored["routine_question_start"] = last_user.get("routine_start", recent)
+                stored["content"] = stored["content"].removeprefix("Routine question: ")
             if calls:
                 stored["tool_calls"] = [{"type": "function", "function": f} for f in calls]
             s["history"].append(stored)
@@ -684,6 +694,8 @@ class AgentRuntime:
     def _voice_receipt(s, text, request_id):
         """Explicit keys are stable; plain dictation can safely repeat the same text briefly."""
         for m in reversed(s["history"]):
+            if request_id is None and m.get("role") == "user" and "voice_id" not in m:
+                break
             if "voice_id" not in m:
                 continue
             if request_id is not None:
@@ -694,6 +706,7 @@ class AgentRuntime:
                 return request_id
             if time() - m["received_at"] <= 90 and m["content"] == text:
                 return m["voice_id"]
+            break
         return None
 
     def _run_saved_voice(self, sid, key):
