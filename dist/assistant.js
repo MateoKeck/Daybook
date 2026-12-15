@@ -251,6 +251,9 @@ window.DaybookExtra = (() => {
         return;
       }
       const result=await submitCalendar({provider,operation:'update',payload:draft.proposal,preauthorized:true,requestId});
+      if(result.status==='cancelled' && result.receipt?.message){
+        draft.uncertain=true;draft.proposal=null;draft.notice=result.receipt.message;return;
+      }
       if(result.status!=='completed')throw Error();
       reply('Moved '+draft.event.title+' to '+draft.proposal.time+' on '+draft.proposal.date+'.');
       if(meeting===draft)leaveMeeting();

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import unittest
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import calendar_api
@@ -32,16 +33,46 @@ class CalendarGuestTests(unittest.TestCase):
             start = datetime(2030, 12, 2, 10, tzinfo=timezone.utc)
             end = datetime(2030, 12, 2, 11, tzinfo=timezone.utc)
         component = Component(UID="fixture", SUMMARY="Original")
+        guest = MagicMock()
+        guest.params = {"CN":"Guest One"}
+        guest.to_ical.return_value = b"mailto:guest@example.invalid"
+        component["ATTENDEE"] = guest
         original = calendar_api._apple_event(component, include_invitees=True)
+        self.assertEqual(original["etag"], calendar_api._apple_event(component, include_invitees=True)["etag"])
+        guest.params["CN"] = "Guest Two"
+        self.assertNotEqual(original["etag"], calendar_api._apple_event(component, include_invitees=True)["etag"])
         self.assertNotIn("etag", calendar_api._apple_event(component))
-        component["SUMMARY"] = "Other edit"
         with patch.object(calendar_api, "_apple_calendar") as calendar:
-            item = MagicMock()
-            calendar.return_value.__enter__.return_value.event_by_uid.return_value = item
+            cal = calendar.return_value.__enter__.return_value
+            cal.client.request.return_value = SimpleNamespace(status=200, headers={"ETag":'"v1"'}, raw="fixture")
+            item = cal.event_by_uid.return_value
             item.icalendar_instance.walk.return_value = [component]
             with self.assertRaisesRegex(ValueError, "changed"):
                 calendar_api._apple_apply("update", original)
+            self.assertEqual(cal.client.request.call_count, 1)
             item.save.assert_not_called()
+
+    def test_concurrent_icloud_write_is_rejected_atomically_for_moves_and_deletes(self):
+        for operation, method in (("update", "PUT"), ("delete", "DELETE")):
+            with self.subTest(operation=operation), patch.object(calendar_api, "_apple_calendar") as calendar:
+                cal = calendar.return_value.__enter__.return_value
+                item = cal.event_by_uid.return_value
+                item.url = "https://fixture.invalid/calendar/meeting.ics"
+                comp = MagicMock()
+                comp.get.side_effect = lambda key: "fixture" if key == "UID" else None
+                item.icalendar_instance.walk.return_value = [comp]
+                item.wire_data = b"fixture calendar with new time"
+                fetch = SimpleNamespace(status=200, headers={"ETag":'"rev-1"'}, raw="fixture")
+                cal.client.request.side_effect = [fetch, SimpleNamespace(status=412)]
+                with self.assertRaisesRegex(calendar_api.CalendarReviewRequired, "event changed"):
+                    calendar_api._apple_apply(operation, {"id":"fixture","title":"Fixture",
+                        "start":"2030-12-02T14:30:00-08:00","end":"2030-12-02T15:00:00-08:00"})
+                reads, write = cal.client.request.call_args_list
+                self.assertEqual(reads.args, (item.url, "GET"))
+                self.assertEqual(write.args[:2], (item.url, method))
+                self.assertEqual(write.kwargs["headers"]["If-Match"], '"rev-1"')
+                item.save.assert_not_called()
+                item.delete.assert_not_called()
 
 
 @unittest.skipUnless(sync_playwright, "Install Playwright for the phone UI rehearsal")

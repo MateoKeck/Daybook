@@ -8,6 +8,7 @@ import getpass
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import tempfile
 from urllib.parse import quote
@@ -123,6 +124,10 @@ def _apple_calendar():
         yield matches[0]
 
 
+class CalendarReviewRequired(ValueError):
+    """The provider rejected a stale change before modifying the event."""
+
+
 def _apple_event(component, *, include_invitees=False):
     start, end = component.start, component.end
     recurrence = component.get("RECURRENCE-ID")
@@ -137,7 +142,7 @@ def _apple_event(component, *, include_invitees=False):
         guests["invitees"] = [str(a.params.get("CN") or str(a).removeprefix("mailto:")) for a in attendees]
         # Compare the displayed occurrence again when applying a reviewed move.
         version = [uid, str(component.get("SUMMARY", "")), start.isoformat(), end.isoformat(),
-                   sorted(a.to_ical().hex() for a in attendees), str(component.get("SEQUENCE", ""))]
+                   sorted((a.to_ical().hex(), str(a.params.get("CN") or "")) for a in attendees), str(component.get("SEQUENCE", ""))]
         guests["etag"] = hashlib.sha256(json.dumps(version).encode()).hexdigest()
     return {**guests, "id": event_id, "title": str(component.get("SUMMARY") or "Busy"),
             "start": start.isoformat(), "end": end.isoformat(),
@@ -212,26 +217,45 @@ def _apple_apply(op, data):
                                   no_overwrite=True)
             return _apple_event(item.component)
         item = cal.event_by_uid(data["id"])
+        # Read data and the strong DAV ETag together. The digest checks the
+        # user's preview; If-Match covers the race between this GET and write.
+        resource = str(item.url)
+        current = cal.client.request(resource, "GET")
+        if current.status == 404:
+            raise CalendarReviewRequired("The iCloud event changed. Review its current details.")
+        if current.status != 200:
+            raise ValueError("Could not read the current iCloud event.")
+        dav_etag = current.headers.get("ETag", "")
+        if not re.fullmatch(r'"[!#-~]*"', dav_etag):
+            raise CalendarReviewRequired("iCloud supplied no usable event version. Open Apple Calendar to edit this event.")
+        item.data = current.raw
         parts = item.icalendar_instance.walk("VEVENT")
         if len(parts) != 1 or any(key in parts[0] for key in ("RRULE", "RDATE", "RECURRENCE-ID")):
             raise ValueError("Edit individual iCloud recurring events in Apple Calendar.")
-        if data.get("etag") and _apple_event(parts[0], include_invitees=True)["etag"] != data["etag"]:
-            raise ValueError("The iCloud event changed. Review its current details.")
-        if op == "delete":
-            item.delete()
-            return {"deleted": True}
-        start, end = _times(data)
+        if (str(parts[0].get("UID")) != data["id"] or
+                data.get("etag") and _apple_event(parts[0], include_invitees=True)["etag"] != data["etag"]):
+            raise CalendarReviewRequired("The iCloud event changed. Review its current details.")
+        headers = {"If-Match": dav_etag}
         comp = parts[0]
-        for name in ("SUMMARY", "DTSTART", "DTEND", "DURATION", "DTSTAMP"):
-            comp.pop(name, None)
-        for key, value in (("summary", data["title"]), ("dtstart", start), ("dtend", end),
-                           ("dtstamp", datetime.now(timezone.utc))):
-            comp.add(key, value)
-        if "location" in data:
-            comp.pop("LOCATION", None)
-            comp.add("location", data["location"])
-        item.save()
-        return _apple_event(comp)
+        if op == "delete":
+            result = cal.client.request(resource, "DELETE", headers=headers)
+        else:
+            start, end = _times(data)
+            for name in ("SUMMARY", "DTSTART", "DTEND", "DURATION", "DTSTAMP"):
+                comp.pop(name, None)
+            for key, value in (("summary", data["title"]), ("dtstart", start), ("dtend", end),
+                               ("dtstamp", datetime.now(timezone.utc))):
+                comp.add(key, value)
+            if "location" in data:
+                comp.pop("LOCATION", None)
+                comp.add("location", data["location"])
+            headers["Content-Type"] = "text/calendar; charset=utf-8"
+            result = cal.client.request(resource, "PUT", item.wire_data, headers=headers)
+        if result.status in (404, 412):
+            raise CalendarReviewRequired("The iCloud event changed. Review its current details.")
+        if result.status not in (200, 204):
+            raise ValueError("iCloud did not confirm the calendar change.")
+        return {"deleted": True} if op == "delete" else _apple_event(comp)
 
 
 def apply(provider, operation, payload):

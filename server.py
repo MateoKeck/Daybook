@@ -15,6 +15,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from agent_runtime import model_timeout
+from calendar_api import CalendarReviewRequired
 
 STATIC = Path(__file__).resolve().parent / "dist"
 APP_HOME = Path(os.getenv("DAYBOOK_DATA_DIR", Path.home() / ".daybook"))
@@ -181,6 +182,9 @@ class ActionQueue:
         try:
             receipt = json.dumps(executor({**result["action"], "requestId": key}))
             status = "completed"
+        except CalendarReviewRequired as exc:
+            status = "cancelled"
+            receipt = json.dumps({"message": str(exc)})
         except Exception:
             status = "uncertain"
             receipt = json.dumps({"message": "Check your calendar before creating another request. The provider did not confirm the outcome."})

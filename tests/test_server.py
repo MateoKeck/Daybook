@@ -77,6 +77,13 @@ class CompanionTests(unittest.TestCase):
         self.call(f"/api/actions/{item['id']}/confirm", {})
         self.api.apply_action.assert_called_once()
 
+    def test_stale_calendar_revision_has_a_definite_cancelled_receipt(self):
+        self.api.apply_action.side_effect = server.CalendarReviewRequired("Review the current iCloud event.")
+        _, row = self.call("/api/actions", self.details)
+        _, receipt = self.call("/api/actions/" + row["id"] + "/confirm", {})
+        self.assertEqual(receipt["status"], "cancelled")
+        self.assertIn("Review the current", receipt["receipt"]["message"])
+
     def test_invalid_input_and_origin(self):
         for change in [{"start": "2026-12-01T09:30"}, {"end": self.details["start"]},
                        {"allDay": "true"}, {"operation": "payment"}]:
