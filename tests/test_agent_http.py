@@ -21,6 +21,7 @@ class AgentHTTPTests(unittest.TestCase):
         files = self.root / "documents"
         files.mkdir()
         self.environment = patch.dict(os.environ, {"DAYBOOK_FILES_DIR": str(files),
+                                                  "DAYBOOK_WHOOP_ACCESS_TOKEN": "",
                                                   "DAYBOOK_DATA_DIR": str(self.root)})
         self.environment.start()
         self.addCleanup(self.environment.stop)
