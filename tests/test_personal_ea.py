@@ -63,6 +63,7 @@ class PersonalEATests(unittest.TestCase):
         self.assertIn("remember",self.ask("Remember my hobbies are cooking and open water swimming"))
         self.assertIn("remember",self.ask("Remember my layout is explain the problem then show the calendar layout"))
         self.assertIn("remember",self.ask("Remember my editing workflow is draft the text then summarize the social draft for LinkedIn"))
+        self.assertIn("remember",self.ask("Remember my meeting workflow is draft the text then summarize the meeting note Rehearsal"))
         for text in (
             "Remember my focus music is jazz and send my notes to Alex",
             "Forget my writing style and then email my notes",
@@ -79,15 +80,17 @@ class PersonalEATests(unittest.TestCase):
             "Remember my city is Seattle and can you send my notes to Alex",
             "Remember my city is Seattle and will you send my notes to Alex",
             "Remember my city is Seattle and summarize meeting note Rehearsal",
+            "Remember my city is Seattle and summarize social draft LinkedIn",
+            "Remember my editing workflow is draft the text then summarize the social draft for LinkedIn and send my notes",
             'Remember my favorite quote is "Hello, send my love to Alex.", then play jazz',
             'Remember my monitor size is 27" and send my notes to Alex',
         ):
             with self.subTest(text=text):
                 answer=self.ask(text)
                 self.assertIn("separately",answer)
-                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn"})
+                self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal"})
         self.assertIn("separately",self.rt.voice("main","Remember my city is Paris and then schedule dinner")["spoken"])
-        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn"})
+        self.assertEqual(self.rt._load("main")["preferences"],{"writing style":"concise and friendly", "email style":"clear and text-free", "favorite quote":'"Hello, send my love to Alex."', "presentation style":"explain the problem then show the examples", "hobbies":"cooking and open water swimming", "layout":"explain the problem then show the calendar layout", "editing workflow":"draft the text then summarize the social draft for LinkedIn", "meeting workflow":"draft the text then summarize the meeting note Rehearsal"})
         self.model.assert_not_called()
 
     def test_music_names_keep_delimiters_and_reject_document_or_compound_handoffs(self):

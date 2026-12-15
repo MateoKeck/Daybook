@@ -8,7 +8,7 @@ FORGET = re.compile(r"forget my (" + KEY + r")[.!]?", re.I)
 COMPOUND_PREFERENCE = re.compile(
     r"(?:\b(?:and|then|also)\s+|[,;]\s*|\.\s+|\n\s*)(?:then\s+)?(?:also\s+)?(?:please\s+)?(?:(?:can|could|would|will)\s+you\s+)?(?:please\s+)?"
     r"(?:(?:send|email|text|message|schedule|book|reserve|order|create|add|delete|remove|run|ask|play|save|capture)\s+\S|"
-    r"open\s+(?:my|the)\s+\S|summari[sz]e\s+(?:my\s+|the\s+)?meeting note\s+\S|"
+    r"open\s+(?:my|the)\s+\S|summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+\S|"
     r"(?:read|show)\s+(?:(?:me\s+)?(?:my|the)\s+)?"
     r"(?:(?:latest|recent)\s+)?(?:meeting notes?|social drafts?|granola notes?|tasks|calendar(?!\s+layout\b)|schedule)\b)",
     re.I,
@@ -107,6 +107,9 @@ def command(state, text):
     clean = text.strip()
     if re.match(r"(?:please )?(?:remember (?:that )?my |forget my )", clean, re.I):
         unquoted = re.sub(r'''(?:^|\s)"[^"]*"|“[^”]*”|(?:^|\s)['‘](?!\d).*?['’](?=\s|[.,!?:;]|$)''', " quoted ", clean)
+        preference = SAVE.fullmatch(clean)
+        if preference and re.search(r"\bworkflow$", preference[1], re.I):
+            unquoted = re.sub(r"\bthen\s+summari[sz]e\s+(?:my\s+|the\s+)?(?:meeting note|social draft)\s+[^,;.!?]+?(?=\s+(?:and|then|also)\b|[,;.!?]|$)", "", unquoted, flags=re.I)
         if COMPOUND_PREFERENCE.search(unquoted):
             return "Please tell me the preference and the other request separately so I can handle both accurately."
     suggestion = learn(state,clean)
