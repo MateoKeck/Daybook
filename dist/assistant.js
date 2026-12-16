@@ -304,11 +304,11 @@ window.DaybookExtra = (() => {
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
       (tools?approvalBox()+lunchSuggestion():'')+follow.render(session?.follow_items||[])+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
-      '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+btn('Catch me up','catch-up','',tools && (agentBusy||needsRefresh||session?.status==='busy')?'disabled':'')+btn('Check my setup','alert-setup')+'</div>'+
+      '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+btn('Catch me up','catch-up','',tools && (agentBusy||needsRefresh||session?.status==='busy')?'disabled':'')+btn('Check my setup','alert-setup')+'<a class="dbx-btn" href="practice.html">Take a test drive</a>'+(tools?btn('Where were we?','recap'):'')+'</div>'+
       (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
       (tools&&!details?btn('Refresh conversation','agent-refresh','',agentBusy?'disabled':''):'')+
       (!model?'<details class="dbx-permission"><summary>More actions</summary><div class="dbx-chips">'+Object.entries(handoffLabels).map(([k,v])=>btn(v,'handoff','','data-kind="'+k+'"')).join('')+'</div><p>To authorize a calendar request immediately, include the exact details. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.”</p></details>':'')+
-      '<form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="What would you like to get done?">'+html(composerText)+'</textarea></label><div class="dbx-sendrow">'+btn(dictation?'Listening…':'Dictate','dictate','','aria-pressed="'+!!dictation+'"')+'<button type="submit" class="dbx-btn primary" '+(sending||agentBusy||model&&locked?'disabled':'')+'>'+ (sending||agentBusy?'Working…':'Send request')+'</button></div></form></section>';
+      '<form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="What would you like to get done?">'+html(composerText)+'</textarea></label><div class="dbx-sendrow">'+btn(dictation?'Listening…':'Dictate','dictate','','aria-pressed="'+!!dictation+'"')+'<button type="submit" class="dbx-btn primary" '+(sending||agentBusy||model&&(needsRefresh||session?.status==='busy')?'disabled':'')+'>'+ (sending||agentBusy?'Working…':'Send request')+'</button></div></form></section>';
   }
   async function agentAction(endpoint,payload){
     if(agentBusy || sending)return;
@@ -323,11 +323,17 @@ window.DaybookExtra = (() => {
     }finally{agentBusy=false;redrawChat();scheduleBusyRefresh();}
   }
   const isCatchUp = text => /^(?:(?:hey )?jarvis[, ]+)?catch me up(?: since we last spoke)?[.!?]*$/i.test(text.trim());
+  const workPhrase = text => text.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/,/g,' ').replace(/\s+/g,' ').replace(/^(?:(?:hey )?jarvis )?(?:please )?/,'');
+  const recapQuestion = text => /^(?:where were we|pick up where i left off|what(?: is|'s) waiting on me|what (?:did i finish|have i finished))$/.test(workPhrase(text));
+  const planningQuestion = text => /^(?:brief me (?:for|before) my next meeting|get me ready for my next meeting|find (?:me )?[0-9]+ minutes (?:to focus|of focus time)(?: today| tomorrow)?)$/.test(workPhrase(text));
   async function sendAgent(text){
     if(agentBusy||sending)return;
     await readSession();
     if(!inAssistant())return;
-    if(!session || needsRefresh || (session.pending && !isCatchUp(text)) || session.status==='busy'){composerText=text;redrawChat();return;}
+    if(session?.pending && !isCatchUp(text) && !recapQuestion(text)){
+      composerText=text;redrawChat();notify('Review the pending action first, or ask “Where were we?”');return;
+    }
+    if(!session || needsRefresh || session.status==='busy'){composerText=text;redrawChat();return;}
     composerText='';
     await agentAction('turn',{text});
   }
@@ -457,6 +463,15 @@ window.DaybookExtra = (() => {
     if(sending || !text.trim())return;
     stopDictation();
     text=text.trim();pendingText='';
+    if(/^(?:take me (?:for|on) a test drive|start (?:the |a )?test drive)$/.test(workPhrase(text))){location.assign('practice.html');return;}
+    if(hasTools() && session?.pending && !recapQuestion(text) && !isCatchUp(text)){notify('Review the pending action first, or ask “Where were we?”');return;}
+    if(recapQuestion(text)||planningQuestion(text)){
+      if(hasTools()){await sendAgent(text);return;}
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:0});
+      reply('Open Daybook on your Mac’s private address for your own workday, or choose Take a test drive to try a fictional day.');
+      render('assistant');return;
+    }
     if(/^(?:(?:show|give) me my |show my |my |what(?:[’']s| is) my )?fitness brief[?.!]?$/i.test(text)){
       composerText='';
       await fitnessBrief();return;
@@ -734,6 +749,7 @@ window.DaybookExtra = (() => {
       }
       if(action==='lunch-review'){void reviewLunch(b.dataset.id);return;}
       if(action==='alert-setup'){window.DaybookAlerts.open({api,connected:hasTools,info,html,btn});return;}
+      if(action==='recap'){void handleRequest('Where were we?');return;}
       if(action==='catch-up'){void handleRequest('Catch me up since we last spoke');return;}
       if(action==='meeting-confirm')void confirmMeeting(b);
       if(action==='meeting-back' && !meeting?.submitting)leaveMeeting();

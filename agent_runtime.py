@@ -15,6 +15,7 @@ import request_routing
 import personal_context
 import routines
 import kitchen_brief
+import workday
 from threading import Thread
 from time import time
 from urllib.error import HTTPError
@@ -501,6 +502,11 @@ class AgentRuntime:
                 answer = routines.command(s, last_user, planner_available=(
                     not self.use_local_routing or bool(os.getenv("DAYBOOK_OLLAMA_MODEL", "").strip())))
             if answer is None and not last_user.get("routine_invocation"):
+                try:
+                    answer = workday.brief(self.path, s, last_user["content"])
+                except (ValueError, OSError, ZoneInfoNotFoundError, sqlite3.Error):
+                    answer = "I couldn’t read the calendar. Check your Mac’s time zone and calendar setup, then ask again."
+            if answer is None and not last_user.get("routine_invocation"):
                 answer = personal_context.command(s, last_user["content"])
             if answer is not None:
                 last_user["personal_control"] = True
@@ -704,7 +710,10 @@ class AgentRuntime:
                     else:
                         if request_id and self._voice_receipt(state, text, request_id):
                             raise ValueError("This request ID was already used.")
-                        reply = daybook_alerts.answer(db, sid, state, command)
+                        if command in {"resume", "finished"}:
+                            reply = workday.recap(state, self.follow.list(sid), command)
+                        else:
+                            reply = daybook_alerts.answer(db, sid, state, command)
                         db.execute("INSERT INTO alert_exchanges(sid,request_id,place,question,reply) VALUES(?,?,?,?,?)",
                                    (sid, request_id, len(messages(state["history"])), text, reply))
                         if command == "catchup":
@@ -729,7 +738,7 @@ class AgentRuntime:
             if not definition:
                 raise ValueError("Unknown tool for upfront approval.")
             validate_args(preauthorization["arguments"], definition["parameters"])
-        command = daybook_alerts.intent(text)
+        command = workday.RECAP.get(workday.phrase(text)) or daybook_alerts.intent(text)
         if command and preauthorization is None:
             return self._alert_turn(sid, text.strip(), command)
         def start(s):
@@ -799,7 +808,7 @@ class AgentRuntime:
                 or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", request_id)):
             raise ValueError("Use a request ID of 8 to 100 letters, digits, hyphens, or underscores.")
 
-        command = daybook_alerts.intent(text)
+        command = workday.RECAP.get(workday.phrase(text)) or daybook_alerts.intent(text)
         if command:
             return self._alert_turn(sid, text, command, True, request_id or uuid4().hex)
         # The standard shortcut sends plain dictation. Keyed API submissions retain their existing semantics.
