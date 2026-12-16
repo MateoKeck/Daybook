@@ -9,6 +9,8 @@ import re
 import sqlite3
 
 import followthrough
+import daybook_alerts
+import alert_calendar
 import request_routing
 import personal_context
 import routines
@@ -154,6 +156,7 @@ class AgentRuntime:
         self.use_local_routing = model is None
         self.model = ollama if model is None else model
         with closing(sqlite3.connect(self.path)) as db, db:
+            daybook_alerts.initialize(db)
             db.execute("CREATE TABLE IF NOT EXISTS agent_sessions (id TEXT PRIMARY KEY, state TEXT NOT NULL)")
 
         self.follow = followthrough.Store(self.path)
@@ -198,8 +201,15 @@ class AgentRuntime:
     def _view(self, s):
         from artifact_api import messages as visible_messages
         messages = visible_messages(s["history"])
+        with closing(sqlite3.connect(self.path)) as db:
+            offer = alert_calendar.latest_offer(db,s["session_id"])
+            exchanges = db.execute("SELECT place,question,reply FROM alert_exchanges WHERE sid=? ORDER BY id",
+                                   (s["session_id"],)).fetchall()
+        for place, question, reply in reversed(exchanges):
+            messages[place:place] = [{"role":"user","content":question},{"role":"assistant","content":reply}]
         return {"session_id": s["session_id"], "messages": messages, "pending": s["pending"],
                 "status": s["status"], "detail": s["detail"],
+                "lunch_offer": offer,
                 "follow_items": [followthrough.public(i) for i in self.follow.list(s["session_id"])]}
 
     def _act(self, sid, fn):
@@ -565,6 +575,8 @@ class AgentRuntime:
         if routine:
             request_text += "\n" + routine["steps"] + "\n" + routine["subject"]
         context = personal_context.context(s, request_text) if last_user else {}
+        if s.get("latest_catchup") and re.search(r"\b(?:that slot|that time|that half hour|block it|block that|my catch-up)\b", request_text, re.I):
+            context["recent_activity_report"] = s["latest_catchup"]
         if routine:
             context["selected_routine"] = routine
         # A changing system timestamp invalidates the model's cached tool definitions.
@@ -678,6 +690,33 @@ class AgentRuntime:
             if not calls:
                 return
 
+    def _alert_turn(self, sid, text, command, voice=False, request_id=None):
+        """Answer independently of the planner without changing its pending call or tool history."""
+        from artifact_api import messages
+        try:
+            with self._lock(sid, timeout=0.1):
+                state = self._load(sid)
+                with closing(sqlite3.connect(self.path)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    old = daybook_alerts.prior_exchange(db, sid, text, request_id) if request_id else None
+                    if old:
+                        reply = old
+                    else:
+                        if request_id and self._voice_receipt(state, text, request_id):
+                            raise ValueError("This request ID was already used.")
+                        reply = daybook_alerts.answer(db, sid, state, command)
+                        db.execute("INSERT INTO alert_exchanges(sid,request_id,place,question,reply) VALUES(?,?,?,?,?)",
+                                   (sid, request_id, len(messages(state["history"])), text, reply))
+                        if command == "catchup":
+                            state["latest_catchup"] = reply
+                        db.execute("INSERT OR REPLACE INTO agent_sessions VALUES(?,?)", (sid,pack(state)))
+                if voice:
+                    return {"accepted":True,"duplicate":bool(old),"status":state["status"],
+                            "request_id":request_id,"spoken":reply[:800]}
+                return self._view(state)
+        except SessionBusy:
+            return self._voice_busy() if voice else self.get(sid)
+
     def turn(self, sid, text, preauthorization=None):
         if not isinstance(text, str) or not text.strip() or len(text) > 8000:
             raise ValueError("Enter a request of up to 8,000 characters.")
@@ -690,9 +729,13 @@ class AgentRuntime:
             if not definition:
                 raise ValueError("Unknown tool for upfront approval.")
             validate_args(preauthorization["arguments"], definition["parameters"])
+        command = daybook_alerts.intent(text)
+        if command and preauthorization is None:
+            return self._alert_turn(sid, text.strip(), command)
         def start(s):
             if s["pending"] or s["queue"] or s["status"] == "busy":
                 return
+            s["last_owner_at"] = time()
             s.pop("work", None)
             s["history"].append({"role": "user", "content": text.strip(), "owner_input": True})
             s.update(steps=0, manual=False, preauth=preauthorization, status="busy", detail="")
@@ -756,6 +799,9 @@ class AgentRuntime:
                 or not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", request_id)):
             raise ValueError("Use a request ID of 8 to 100 letters, digits, hyphens, or underscores.")
 
+        command = daybook_alerts.intent(text)
+        if command:
+            return self._alert_turn(sid, text, command, True, request_id or uuid4().hex)
         # The standard shortcut sends plain dictation. Keyed API submissions retain their existing semantics.
         if request_id is None:
             from voice_review import control
@@ -766,11 +812,15 @@ class AgentRuntime:
         try:
             with self._lock(sid, timeout=0.1):
                 s = self._load(sid)
+                if request_id:
+                    with closing(sqlite3.connect(self.path)) as db:
+                        daybook_alerts.prior_exchange(db, sid, text, request_id)
                 key = self._voice_receipt(s, text, request_id)
                 if key:
                     return self._voice_ack(sid, key, True)
                 if s["pending"] or s["queue"] or s["executing"] or s["status"] == "busy":
                     return self._voice_busy()
+                s["last_owner_at"] = time()
                 s.pop("work", None)
                 key = request_id or uuid4().hex
                 s["history"].append({"role": "user", "content": text, "owner_input": True,

@@ -13,6 +13,7 @@ from time import time
 from uuid import uuid4
 
 import email_tools
+import daybook_alerts
 
 GOAL = re.compile(r"^(?:own this until (?:it['’]s|it is) done|follow (?:through|up) on|track (?:this|a) goal)\s*[:,\-]?\s+(.+)$", re.I | re.S)
 
@@ -104,10 +105,13 @@ class Store:
             if not result.rowcount:
                 raise ValueError("The watch changed during this check.")
 
-    def save(self, sid, item):
+    def save(self, sid, item, *, notify=False):
         with closing(sqlite3.connect(self.path)) as db, db:
             if not self.update(db, sid, item):
                 raise ValueError("This item changed. Refresh it before continuing.")
+            if notify:
+                summary = (f'{item["reason"]} for your goal: {item["instruction"][:160]}.')
+                daybook_alerts.record(db, sid, f'follow:{item["id"]}:{item["revision"]}', summary, notify=True)
 
     def edit(self, sid, body):
         item = self.get(sid, body.get("id"))
@@ -171,13 +175,13 @@ class Store:
                 if message:
                     item.update(reason="Matching email reply", signal=message, status="queued", watch=None, due=None)
             if item["status"] == "queued":
-                self.save(sid,item)
+                self.save(sid,item,notify=True)
                 item["revision"] += 1
             else:
                 self.save_poll(sid,item)
         if item["status"] != "queued" and item.get("due") is not None and item["due"] <= now:
             item.update(status="queued", reason="Scheduled check-in", due=None, signal=None)
-            self.save(sid,item)
+            self.save(sid,item,notify=True)
         return item["status"] == "queued"
 
 

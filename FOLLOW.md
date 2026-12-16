@@ -10,7 +10,7 @@ Both features use Assistant on your [Mac-backed Daybook](PHONE.md). Keep the Mac
 4. When the reply arrives, the assistant brings the goal, prior progress and reply back into the conversation. A booking with a configured [reservation provider](RESERVATIONS.md) still needs review of the specific offer. Without a provider the assistant can prepare a restaurant search to finish on your phone.
 5. Tap **View** to inspect the captured text or matched email. **Continue** lets you add an update such as “Alex said Thursday works” if they replied by text or in person. **Check in** or **Watch for reply** sets another one-time trigger. **Finish** closes the item and stops future checks. Ask **“What am I following up on?”** to hear the open list.
 
-Checks resume after the server restarts. Each check-in or matching reply fires once. The Mac polls a configured reply watch roughly once a minute. A pending approval or interrupted turn keeps later work queued. Resolve it in Assistant first. Updates appear in the conversation when you open it or refresh it. iOS lock-screen notifications and monitoring SMS or iMessage are outside this version.
+Checks resume after the server restarts. Each check-in or matching reply fires once. The Mac polls a configured reply watch roughly once a minute. A pending approval or interrupted turn keeps later work queued. Resolve it in Assistant first. Updates appear in the conversation. To receive an alert for a due check-in or a matching email reply while Daybook is closed, enable [phone notifications](ALERTS.md).
 
 ## Share from your phone
 

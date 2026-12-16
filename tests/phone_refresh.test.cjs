@@ -16,6 +16,8 @@ function fixture() {
     setSelectionRange(start,end) { this.selectionStart=start; this.selectionEnd=end; }
   });
   const closeGoal = {dataset: {x:'follow-close',id:'fixture-goal'}};
+  const catchUp = {dataset:{x:'catch-up'}};
+  const lunch = {dataset:{x:'lunch-review',id:'fixture-lunch'}};
   const decline = {dataset: {x:'agent-decline', id:'fixture-approval'}};
   const pane = {
     get innerHTML() { return markup; },
@@ -29,14 +31,15 @@ function fixture() {
       if (key === '#dbx-compose textarea') return input;
       return null;
     },
-    querySelectorAll: () => [
+    querySelectorAll: () => [ catchUp, lunch,
       ...(pane.innerHTML.includes('data-id="fixture-approval"') ? [decline] : []),
       ...(pane.innerHTML.includes('data-id="fixture-goal"') ? [closeGoal] : [])
     ]
   };
   const listen = (name, callback) => listeners.set(name, callback);
   const document = { hidden: false, querySelector: () => null, getElementById: () => pane, addEventListener: listen };
-  const window = { DB: { today: () => '2030-12-01', uid: require('node:crypto').randomUUID, save() {}, state: {}, status: { backend: true } }, addEventListener: listen };
+  const toasts=[];
+  const window = { DB: { today: () => '2030-12-01', uid: require('node:crypto').randomUUID, save() {}, toast(message){toasts.push(message);}, state: {}, status: { backend: true } }, addEventListener: listen };
   const location = { hash: '#assistant' };
   let nextTimer = 0;
   const context = vm.createContext({
@@ -59,7 +62,7 @@ function fixture() {
   function tick() {
     for (const [id, callback] of [...timers]) { timers.delete(id); callback(); }
   }
-  return {render, closeGoal, followFactory:window.DaybookFollow.interfaceFor, ask:window.DaybookExtra.ask, deliver, signal, tick, timers, pane, document, requests, location, decline, status:window.DB.status, get input() { return input; }};
+  return {render, catchUp, lunch, toasts, closeGoal, followFactory:window.DaybookFollow.interfaceFor, ask:window.DaybookExtra.ask, deliver, signal, tick, timers, pane, document, requests, location, decline, status:window.DB.status, get input() { return input; }};
 }
 
 test('returning to a cached conversation shows the watch handoff and preserves exact approval', async () => {
@@ -429,4 +432,67 @@ test('finding rock climbing notes in the hosted edition never offers Spotify', a
   f.ask("Find my rock climbing meeting notes");
   await new Promise(setImmediate);
   assert.doesNotMatch(f.pane.innerHTML,/Hey Siri, play|Open Spotify/);
+});
+
+test('catch-up reaches the same conversation while an exact approval waits', async () => {
+  const f = fixture();
+  const pending = {id:'fixture-approval',name:'email_send',arguments:{to:'sample@example.invalid'}};
+  f.render();
+  await f.deliver('approval_required',[],pending);
+  assert.doesNotMatch(f.pane.innerHTML,/data-x="catch-up"[^>]*disabled/);
+  f.catchUp.onclick();
+  await new Promise(setImmediate);
+  const request = f.requests.at(-1);
+  assert.equal(request.method,'POST');
+  assert.equal(request.route,'/api/agent/turn');
+  assert.deepEqual(JSON.parse(request.body), {session_id:'main',text:'Catch me up since we last spoke'});
+  await f.deliver('approval_required',[{role:'assistant',content:'Your email still needs approval.'}], pending, request);
+  assert.match(f.pane.innerHTML,/email still needs approval/);
+  assert.match(f.pane.innerHTML,/data-id="fixture-approval"/);
+  assert.equal(f.requests.some(r => r.route.endsWith('/decide')),false);
+});
+
+const lunchOffer = {id:'fixture-lunch', date:'2030-12-01', time:'12:45', endDate:'2030-12-01', endTime:'13:15',
+  start:'2030-12-01T20:45:00Z', end:'2030-12-01T21:15:00Z', summary:'<private> overlaps lunch.'};
+
+async function showLunch(f) {
+  f.render();
+  f.requests.at(-1).resolve({ok:true,json:async()=>({session_id:'main', status:'ready', messages:[],lunch_offer:lunchOffer})});
+  await new Promise(setImmediate);
+}
+
+test('review lunch verifies the current time, then opens an editable draft without scheduling anything', async () => {
+  const f=fixture();
+  let dialog;
+  f.document.createElement=()=>({innerHTML:'',setAttribute(){},querySelector:()=>({}),showModal(){}});
+  f.document.body={classList:{toggle(){}},append:d=>{dialog=d;}};
+  await showLunch(f);
+  assert.match(f.pane.innerHTML,/&lt;private&gt; overlaps lunch/);
+  assert.doesNotMatch(f.pane.innerHTML,/<private>/);
+  f.lunch.onclick();
+  assert.equal(dialog,undefined);
+  const check=f.requests.at(-1);
+  assert.equal(check.route,'/api/alerts/lunch?id=fixture-lunch');
+  check.resolve({ok:true,json:async()=>({offer:lunchOffer})});
+  await new Promise(setImmediate);
+  assert.match(dialog.innerHTML,/name="title"[^>]*value="Lunch"/);
+  assert.match(dialog.innerHTML,/12:45/);
+  assert.match(dialog.innerHTML,/UTC-08:00/);
+  assert.match(dialog.innerHTML,/<option value="local" selected/);
+  assert.match(dialog.innerHTML,/<option value="Personal" selected/);
+  assert.doesNotMatch(dialog.innerHTML,/name="authorized"[^>]*checked/);
+  assert.deepEqual(f.requests.map(r=>r.method), ['GET','GET']);
+});
+
+test('a conflicting lunch offer cannot open a draft and triggers a fresh conversation read', async () => {
+  const f=fixture();
+  await showLunch(f);
+  f.lunch.onclick();
+  f.requests.at(-1).resolve({ok:false,json:async()=>({error:'Slot no longer available.'})});
+  await new Promise(setImmediate);
+  assert.deepEqual(f.toasts,['Slot no longer available.']);
+  assert.equal(f.requests.at(-1).route,'/api/agent?session_id=main');
+  await f.deliver('ready');
+  assert.doesNotMatch(f.pane.innerHTML,/Review lunch block/);
+  assert.deepEqual(f.requests.map(r=>r.method), ['GET','GET','GET']);
 });
