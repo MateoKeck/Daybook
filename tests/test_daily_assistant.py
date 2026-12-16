@@ -101,6 +101,35 @@ class DailyAssistantTests(unittest.TestCase):
                 "check all configured calendars", self.last(self.rt.manual("main", "replan_day", args))
             )
 
+    def test_all_day_entry_is_visible_and_timed_commitment_still_blocks(self):
+        now = self.now.timestamp()
+        sources = {
+            "apple": {
+                "birthday": (now - 13 * 3600, now + 11 * 3600, True, "Fixture birthday"),
+                "sync": (now, now + 1800, False, "Daily meeting"),
+            }
+        }
+        args = {"finish_by": "2035-06-04T14:00-07:00", "priorities": [{"title": "walk", "minutes": 30}]}
+        with patch("workday._calendar_snapshot", return_value=(sources, True, set())):
+            view = self.rt.manual("main", "replan_day", args)
+        self.assertIn("Fixture birthday", self.last(view))
+        result = json.loads(self.rt._load("main")["history"][-2]["content"])
+        self.assertEqual([e["all_day"] for e in result["fixed"]], [True, False])
+        self.assertEqual(result["proposed"][0]["start"], "2035-06-04T13:30-07:00")
+
+    def test_wake_phrase_preserves_recall_and_long_result_notice(self):
+        model = self.model
+        for question, expected in (
+            ("Hey Jarvis, show my decisions", "No matching saved decisions"),
+            ("Jarvis, what did I decide about the desk?", "No matching saved decisions"),
+            ("Hey Jarvis, read my debrief for Atlas", "No saved debrief for Atlas"),
+        ):
+            self.assertIn(expected, self.last(self.rt.turn("main", question)))
+        model.assert_not_called()
+        state = {"history": []}
+        AgentRuntime._tool_result(state, "recall_decisions", {"message": "x" * 45000}, "read")
+        self.assertIn("\nOnly part", AgentRuntime._manual_reply(state["history"][0])["content"])
+
     def test_meeting_debrief_creates_only_owned_tasks_after_approval(self):
         args = {
             "meeting": "Fixture kickoff",

@@ -156,12 +156,17 @@ def replan(path, args):
     start = max(start, ceil(checked.timestamp() / 60) * 60)
     if start >= end:
         raise ValueError("The planning window has ended.")
-    occupied = sorted(
-        (a, b, title) for src in sources.values() for a, b, _, title in src.values() if a < end and b > start
+    events = sorted(
+        event
+        for source in sources.values()
+        for event in source.values()
+        if event[0] < end and event[1] > start
     )
     gaps = []
     cursor = start
-    for a, b, _ in occupied:
+    for a, b, all_day, _ in events:
+        if all_day:
+            continue
         if a > cursor:
             gaps.append([cursor, int(a // 60) * 60])
         cursor = max(cursor, ceil(b / 60) * 60)
@@ -179,13 +184,21 @@ def replan(path, args):
         )
         gap[0] += length * 60
     fixed = [
-        {"title": title, "start": local_time(a, zone), "end": local_time(b, zone)} for a, b, title in occupied
+        {"title": title, "start": local_time(a, zone), "end": local_time(b, zone), "all_day": all_day}
+        for a, b, all_day, title in events
     ]
     sources_read = ", ".join(
         {"daybook": "Daybook", "google": "Google", "apple": "Apple"}.get(k, k) for k in sources
     )
     proposed.sort(key=lambda item: stamp(item["start"]))
     lines = [f"Proposed day plan using {sources_read}. Your existing calendar entries stay in place."]
+    all_day_titles = [title for _, _, all_day, title in events if all_day]
+    if all_day_titles:
+        lines.append(
+            "All-day entries include "
+            + ", ".join(all_day_titles[:5])
+            + ". This draft assumes you can use the gaps between timed commitments."
+        )
     lines.extend(f"{p['start']} to {p['end'][11:16]} — {p['title']}" for p in proposed)
     if deferred:
         lines.append("Doesn’t fit before your cutoff: " + ", ".join(deferred) + ".")

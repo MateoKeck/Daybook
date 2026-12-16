@@ -14,7 +14,8 @@ def definitions(catalog):
 
 
 def directed(text):
-    clean = text.strip().rstrip(".!?")
+    request = re.sub(r"^(?:hey\s+)?jarvis\b[,\s]+", "", text.strip(), flags=re.IGNORECASE)
+    clean = request.rstrip(".!?")
     if clean.casefold() in {"show my decisions", "what decisions have i saved"}:
         return {"name": "recall_decisions", "arguments": {}}
     if clean.casefold() in {"show my nudges", "what nudges are scheduled"}:
@@ -30,7 +31,7 @@ def directed(text):
         match = re.fullmatch(pattern, clean, re.IGNORECASE)
         if match:
             return {"name": name, "arguments": {key: match[1].strip()}}
-    return agent_team.directed(text)
+    return agent_team.directed(request)
 
 
 def execute(path, sid, name, args, preferences):

@@ -531,7 +531,7 @@ test('daily assistant starters and saved records use the shared Mac conversation
   for (const text of ['My day just changed. Help me replan.', 'Debrief my meeting.',
     'Coordinate agents: Claude: Compare samples | ChatGPT: Suggest options',
     'Get me out the door by five.', 'Remember this decision.', 'Show my decisions',
-    'Show my debrief for Fixture kickoff', 'Show my nudges']) {
+    'Show my debrief for Fixture kickoff', 'Show my nudges', 'Hey Jarvis, what did I decide about the desk?']) {
     const f = fixture();
     f.render();
     await f.deliver('ready');

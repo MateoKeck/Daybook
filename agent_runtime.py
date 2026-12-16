@@ -265,7 +265,7 @@ class AgentRuntime:
             text = pack(compact)
         if len(text) > MAX_RESULT:
             if name in daily_assistant.NAMES and isinstance(result.get("message"), str):
-                text = pack({"truncated": True, "message": result["message"][:MAX_RESULT//2] + "\\nOnly part of the record is shown. Ask for a narrower topic."})
+                text = pack({"truncated": True, "message": result["message"][:MAX_RESULT//2] + "\nOnly part of the record is shown. Ask for a narrower topic."})
             else:
                 text = pack({"truncated": True, "excerpt": text[:MAX_RESULT]})
         message = {"role": "tool", "tool_name": name, "content": text}
