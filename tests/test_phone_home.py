@@ -156,6 +156,30 @@ class PhoneHomeTests(unittest.TestCase):
             return route.abort()
         return route.fulfill(path=DIST / (url.path.lstrip("/") or "index.html"))
 
+    def test_isolated_practice_day_correction_reload_approval_and_restart(self):
+        self.page.goto("https://daybook.invalid/#assistant")
+        self.page.get_by_role("link",name="Take a test drive").click()
+        requests = []
+        self.page.on("request",lambda req: requests.append(req.url))
+        self.page.get_by_role("button",name="Move to 11:00 AM").click()
+        self.page.locator("#request").fill("Actually, make it 2 PM")
+        self.page.get_by_role("button",name="Ask",exact=True).click()
+        self.page.reload()
+        self.page.get_by_role("button",name="Where were we?").click()
+        self.assertIn("2:00 PM",self.page.locator("#notice").inner_text())
+        self.assertEqual(self.page.locator("#meeting-time").inner_text(),"10:00–10:30 AM")
+        self.page.get_by_role("button",name="Confirm practice move").click()
+        self.assertIn("alex@example.invalid",self.page.locator("#details").inner_text())
+        self.page.get_by_role("button",name="What did I finish?").click()
+        self.assertIn("still a draft",self.page.locator("#notice").inner_text())
+        self.page.get_by_role("button",name="Send practice email").click()
+        self.page.reload()
+        self.assertIn("Sent the practice email",self.page.locator("#details").inner_text())
+        self.page.get_by_role("button",name="Start over").click()
+        self.assertEqual(self.page.locator("#review-title").inner_text(),"Resolve the overlap")
+        self.assertFalse(any("/api/" in url or "daybook.invalid/" not in url for url in requests))
+        self.assertFalse(self.errors)
+
     def open_home(self, events):
         workspace = json.dumps({"sample":False,"events":events,"tasks":[],"agents":[]})
         self.page.add_init_script("localStorage.setItem('daybook.workspace.v1', " + json.dumps(workspace) + ");")

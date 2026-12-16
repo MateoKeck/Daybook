@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#0b1016"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'"><link rel="icon" href="icon.svg"><link rel="stylesheet" href="practice.css"><title>Daybook · Practice day</title><script defer src="practice.js"></script></head>
+<body><main>
+<nav><a href="./#assistant">Back to Assistant</a><button type="button" id="restart">Start over</button></nav>
+<header><p>Daybook test drive</p><h1>Your practice day</h1><p>A fictional calendar and email. Everything you do here stays in this rehearsal.</p></header>
+<section aria-labelledby="agenda-title"><h2 id="agenda-title">Tuesday’s agenda</h2><div class="row"><span id="meeting-time"></span><strong>Design review · Alex Rivera</strong></div><div class="row"><span>10:00–10:30 AM</span><strong>Project kickoff</strong></div></section>
+<section aria-labelledby="review-title"><h2 id="review-title"></h2><p id="details"></p><div id="choices"></div></section>
+<p id="notice" role="status" aria-live="polite"></p>
+<form id="ask"><label for="request">Ask Daybook</label><div class="compose"><input id="request" maxlength="240" autocomplete="off" placeholder="Where were we?" required><button>Ask</button></div></form>
+<div id="questions"><button>Where were we?</button><button>What did I finish?</button></div>
+<p id="storage" hidden>Progress lasts only while this page is open because browser storage is unavailable.</p>
+</main></body></html>

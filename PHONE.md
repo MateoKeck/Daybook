@@ -35,3 +35,16 @@ The same instance also works at `http://localhost:8765` on your computer. Creden
 - **Stop phone access.** Run `tailscale serve --bg http://127.0.0.1:8765 off` and verify with `tailscale serve status`. Local access continues while the Python process is running.
 
 [Tailscale Serve and identity headers](https://tailscale.com/docs/features/tailscale-serve) · [Serve CLI reference](https://tailscale.com/docs/reference/tailscale-cli/serve)
+
+## Try a practice day and pick up your work
+
+In Assistant choose **Take a test drive**, or say “Take me for a test drive” in the web app. The practice page works on the hosted preview and on your Mac, without account connections. Two fictional meetings overlap. Move Design review to 11 AM, type or dictate “Actually, make it 2 PM” with your phone keyboard, and check the proposed change. Close and reopen the practice page before confirming. “Where were we?” recalls the proposal. After confirming, review the separate follow-up email and choose whether to send it in practice. Progress stays in that browser. **Start over** resets the practice day.
+
+On the Mac-backed Assistant or through the Ask Daybook shortcut, try these in your real conversation:
+
+- **“Where were we?”** Hear the pending approval, paused question or interrupted turn, plus up to three open follow-ups. “Review pending action” opens the existing approval process.
+- **“What did I finish?”** Hear up to four recent confirmed task changes, calendar changes, mail submissions or restaurant bookings from this conversation. A mail receipt confirms acceptance by the mail server.
+- **“Brief me for my next meeting.”** Hear the next timed calendar entry in the next seven calendar days and an excerpt from a Daybook meeting note with a matching title. Simultaneous entries are called out.
+- **“Find me 30 minutes to focus tomorrow.”** Choose 5–180 minutes today or tomorrow. Daybook checks the local calendar and configured Google and Apple calendars between 9 AM and 6 PM in your Daybook time zone. It gives you an opening and the exact time to request if you want to schedule it.
+
+These questions work without an LLM API key. Calendar reads require access to any calendars you’ve configured. The practice day uses fictional data throughout.

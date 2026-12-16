@@ -496,3 +496,22 @@ test('a conflicting lunch offer cannot open a draft and triggers a fresh convers
   assert.doesNotMatch(f.pane.innerHTML,/Review lunch block/);
   assert.deepEqual(f.requests.map(r=>r.method), ['GET','GET','GET']);
 });
+
+test('workday questions reach the Mac with the local model off', async () => {
+  for(const [text,pending] of [
+    ['Where were we?',{id:'fixture-approval',name:'email_send',arguments:{subject:'Demo'}}],
+    ['What did I finish?',null],['Find me 30 minutes to focus tomorrow.',null],
+    ['Brief me for my next meeting',null]
+  ]){
+    const f=fixture();
+    f.render();
+    await f.deliver(pending?'approval_required':'ready',[],pending);
+    f.status.assistant={enabled:false};
+    f.ask(text);
+    await new Promise(setImmediate);
+    const post=f.requests.find(r=>r.method==='POST');
+    assert.equal(post?.route,'/api/agent/turn',text);
+    assert.equal(JSON.parse(post.body).text,text);
+    assert.ok(f.requests.every(r=>!r.route.endsWith('/decide')));
+  }
+});
