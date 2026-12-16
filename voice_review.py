@@ -19,6 +19,30 @@ def response(status, spoken, *, accepted=False):
 
 def action_details(pending):
     name, args = pending["name"], pending["arguments"]
+    if name == "schedule_departure_alert" and set(args) == {"destination", "arrival_at", "travel_minutes", "buffer_minutes"}:
+        from daily_planning import departure
+        try:
+            trip = departure(args)
+        except (ValueError, KeyError, OSError, OverflowError):
+            return None
+        detail = (f"Schedule one wrap-up reminder for {trip['destination']}. Arrival: {trip['arrival_at']}. "
+                  f"Travel: {trip['travel_minutes']} minutes. Buffer: {trip['buffer_minutes']} minutes. "
+                  f"Alert at {trip['wrap_at']}. Leave at {trip['leave_at']}.")
+        return detail if len(detail) <= 500 else None
+
+    if name == "save_decision" and set(args) in ({"topic", "choice", "reason"}, {"topic", "choice", "reason", "revisit_at"}):
+        if not all(isinstance(v, str) and v.strip() and v.isprintable() for v in args.values()):
+            return None
+        detail = f"Save your decision about {args['topic']}. Choice: {args['choice']}. Reason: {args['reason']}."
+        if "revisit_at" in args:
+            from daily_planning import stamp
+            try:
+                stamp(args["revisit_at"])
+            except (ValueError, OverflowError, OSError):
+                return None
+            detail += " Schedule a revisit on " + args["revisit_at"] + "."
+        return detail if len(detail) <= 500 else None
+
     if name in {"goal_watch_reply", "goal_check_in", "goal_finish"}:
         fields = {"goal_watch_reply":{"goal","sender","subject"}, "goal_check_in":{"goal","when"}, "goal_finish":{"goal"}}
         if set(args) != fields[name] or not all(isinstance(v,str) and v.strip() and v.isprintable() for v in args.values()):

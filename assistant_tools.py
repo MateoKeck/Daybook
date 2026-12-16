@@ -142,6 +142,8 @@ def definitions():
         except (ValueError, OSError):
             if module.__name__ != "extensions":
                 raise
+    import daily_assistant
+    extra.extend(daily_assistant.definitions({t["name"]: t for t in extra}))
     definitions = copy.deepcopy(_CORE + extra)
     try:
         calendars = [k for k, v in calendar_api.status().items() if v]

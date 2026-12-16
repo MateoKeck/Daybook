@@ -222,6 +222,30 @@ class AgentHTTPTests(unittest.TestCase):
         self.assertEqual([e["title"] for e in events], ["Rehearsal"])
         self.assertIn("rehearsal", say("Daybook update")["spoken"])
 
+    def test_voice_decision_is_recalled_from_phone_after_exact_spoken_approval(self):
+        args = {"topic":"Travel", "choice":"Take the train", "reason":"The station is closer"}
+        def model(messages, tools):
+            if messages[-1]["role"] == "tool":
+                return {"content":"Saved your decision about travel."}
+            return {"tool_calls":[{"function":{"name":"save_decision","arguments":args}}]}
+        self.http.agent.model = model
+        def say(text):
+            status, receipt = self.api("/api/agent/voice", {"text":text})
+            self.assertEqual(status, 200)
+            return receipt
+        request = say("Remember this decision about travel. I chose the train because the station is closer.")
+        self.assertEqual(request["status"], "approval_required")
+        review = say("Review pending action")["spoken"]
+        for detail in args.values():
+            self.assertIn(detail, review)
+        confirm = review.split("To approve, say ")[1].split(".")[0]
+        self.assertTrue(say(confirm)["accepted"])
+        self.assertFalse(say(confirm)["accepted"])
+        self.http.agent = AgentRuntime(self.root / "agent.sqlite3")
+        code, view = self.api("/api/agent/turn", {"text":"What did I decide about travel?"})
+        self.assertEqual((code, view["status"]), (200, "ready"))
+        self.assertIn("The station is closer", view["messages"][-1]["content"])
+
     def test_tool_picker_and_bad_inputs(self):
         self.assertIn("email_draft", {x["name"] for x in self.api("/api/agent/tools")[1]["tools"]})
         self.assertEqual(self.api("/api/agent?session_id=../other")[0], 400)
