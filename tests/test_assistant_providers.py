@@ -86,11 +86,18 @@ class AssistantProvidersTests(unittest.TestCase):
                 data = ({"content": [{"type": "text", "text": "Fixture answer."}], "stop_reason": "end_turn"}
                         if name == "ask_claude" else {"status": "completed", "output": [{"type": "message",
                         "role": "assistant", "content": [{"type": "output_text", "text": "Fixture answer."}]}]})
+                data["usage"] = ({"input_tokens": 25, "cache_read_input_tokens": 900,
+                                  "cache_creation_input_tokens": 100, "output_tokens": 40}
+                                 if name == "ask_claude" else {"input_tokens": 1025, "output_tokens": 40,
+                                 "input_tokens_details": {"cached_tokens": 900},
+                                 "output_tokens_details": {"reasoning_tokens": 8}})
                 self.open.side_effect = [io.BytesIO(json.dumps(data).encode())]
                 end = self.runtime.decide(label, pending["id"], True)
                 display_name = "Anthropic" if name == "ask_claude" else "OpenAI"
                 self.assertIn(f"{display_name} (fixture-model)", end["messages"][-1]["content"])
                 self.assertIn("Fixture answer.", end["messages"][-1]["content"])
+                self.assertTrue(end["messages"][-1]["content"].endswith(
+                    "Provider usage: 1,025 input tokens, 40 output tokens."))
                 model_input = self.runtime._history_window(self.runtime._load(label)["history"], "fixture time")
                 self.assertEqual([m["role"] for m in model_input if "Fixture answer." in m["content"]], ["tool"])
                 self.assertNotIn("provider_display", model_input[-1])
@@ -109,6 +116,33 @@ class AssistantProvidersTests(unittest.TestCase):
                                             "max_output_tokens": 1024, "store": False})
                 self.open.reset_mock()
         self.model.assert_not_called()
+
+    def test_incomplete_and_empty_answers_show_reported_usage(self):
+        self.configure("ask_openai")
+        for answer in ("Partial text.", ""):
+            with self.subTest(answer=answer):
+                pending = self.runtime.turn("receipt", "Ask ChatGPT: Suggest a title.")["pending"]
+                data = {"status": "incomplete", "output": [{"type": "message", "role": "assistant",
+                        "content": [{"type": "output_text", "text": answer}]}],
+                        "usage": {"input_tokens": 12, "output_tokens": 1024}}
+                self.open.side_effect = [io.BytesIO(json.dumps(data).encode())]
+                content = self.runtime.decide("receipt", pending["id"], True)["messages"][-1]["content"]
+                self.assertIn("Partial answer." if answer else "returned no text answer", content)
+                self.assertIn("Provider usage: 12 input tokens, 1,024 output tokens.", content)
+
+    def test_optional_usage_does_not_invent_counts_or_hide_answers(self):
+        self.configure("ask_claude")
+        args = {"model": "fixture-model", "prompt": "Fixture"}
+        for usage in (None, [], {}, {"input_tokens": 4}, {"input_tokens": False, "output_tokens": 0},
+                      {"input_tokens": 3, "output_tokens": -2}, {"input_tokens": 1, "output_tokens": "4"},
+                      {"input_tokens": 3, "output_tokens": 5, "cache_read_input_tokens": -1}):
+            data = {"content": [{"type": "text", "text": "Hello."}], "usage": usage}
+            self.open.side_effect = [io.BytesIO(json.dumps(data).encode())]
+            receipt = providers.execute("ask_claude", args)
+            self.assertEqual(receipt["answer"], "Hello.")
+            self.assertNotIn("usage_note", receipt)
+        self.assertEqual(providers._usage_note("ask_claude", {"input_tokens": 0, "output_tokens": 0}),
+                         "Provider usage: 0 input tokens, 0 output tokens.")
 
     def test_cancel_model_change_and_long_spoken_review(self):
         self.configure("ask_openai")

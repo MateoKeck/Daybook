@@ -23,4 +23,12 @@ Restart the server in that environment. In Assistant, ask **“Ask Claude: Give 
 
 For a short single-line request via Siri, say **“Review pending action”** and follow the spoken confirmation. Use **“Prepare for ChatGPT: …”** to get a personal-app handoff even when the API is configured. Muse uses the personal-app handoff.
 
+## Estimate your daily API cost
+
+Adding a simple task, asking “Catch me up since we last spoke,” and preparing a personal-app handoff use zero model tokens. A planning request handled by an installed local Ollama model uses your Mac's computing power and incurs zero hosted token charges. Services you connect can have their own prices.
+
+After an approved OpenAI or Anthropic API request, look at the end of the answer for the provider's input and output token counts. A partial answer or a response with no displayable text can still use output tokens. Missing counts mean usage is unknown. The provider's billing dashboard is the source for the amount charged.
+
+For a quick estimate using standard uncached rates, multiply each token count by its model's price per million, add the two amounts, and divide by one million. Multiply by your expected number of similar requests per day. For example, 5 paid requests a day at 1,000 input and 300 output tokens each use **150,000 input and 45,000 output tokens over 30 days**. Local tasks add zero to those totals. Cache pricing and account discounts can change the bill. [OpenAI pricing](https://developers.openai.com/api/docs/pricing) · [Anthropic pricing](https://platform.claude.com/docs/en/about-claude/pricing)
+
 [Anthropic Messages API](https://platform.claude.com/docs/en/api/messages/create) · [OpenAI Responses API](https://platform.openai.com/docs/api-reference/responses/create) · [Muse](https://applink.muse.ai/)
