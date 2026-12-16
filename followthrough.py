@@ -105,11 +105,11 @@ class Store:
             if not result.rowcount:
                 raise ValueError("The watch changed during this check.")
 
-    def save(self, sid, item):
+    def save(self, sid, item, *, notify=False):
         with closing(sqlite3.connect(self.path)) as db, db:
             if not self.update(db, sid, item):
                 raise ValueError("This item changed. Refresh it before continuing.")
-            if item["status"] == "queued" and item["reason"] in {"Matching email reply", "Scheduled check-in"}:
+            if notify:
                 summary = (f'{item["reason"]} for your goal: {item["instruction"][:160]}.')
                 daybook_alerts.record(db, sid, f'follow:{item["id"]}:{item["revision"]}', summary, notify=True)
 
@@ -175,13 +175,13 @@ class Store:
                 if message:
                     item.update(reason="Matching email reply", signal=message, status="queued", watch=None, due=None)
             if item["status"] == "queued":
-                self.save(sid,item)
+                self.save(sid,item,notify=True)
                 item["revision"] += 1
             else:
                 self.save_poll(sid,item)
         if item["status"] != "queued" and item.get("due") is not None and item["due"] <= now:
             item.update(status="queued", reason="Scheduled check-in", due=None, signal=None)
-            self.save(sid,item)
+            self.save(sid,item,notify=True)
         return item["status"] == "queued"
 
 

@@ -261,13 +261,25 @@ def answer(db, sid, state, command):
         db.execute("UPDATE alert_rules SET catchup=1 WHERE sid=?", (sid,))
     cursor = state.get("attention_cursor",0)
     since = state.get("last_owner_at",0)
-    rows = db.execute("SELECT id,summary FROM alert_events WHERE sid=? AND id>? AND created>=? "
-                      "ORDER BY id LIMIT 6", (sid,cursor,since)).fetchall()
-    lines = [summary for _,summary in rows[:5]]
-    if lines:
-        state["attention_cursor"] = rows[min(len(rows),5)-1][0]
-    if len(rows)>5:
+    # Finish the same set of updates even if another ordinary turn intervenes.
+    page_end = state.get("attention_page_end")
+    if page_end is None:
+        page_end = db.execute("SELECT MAX(id) FROM alert_events WHERE sid=?", (sid,)).fetchone()[0] or 0
+    else:
+        since = 0
+    rows = db.execute("SELECT id,summary FROM alert_events WHERE sid=? AND id>? AND id<=? AND created>=? "
+                      "ORDER BY id LIMIT 6", (sid,cursor,page_end,since)).fetchall()
+    lines = []
+    for event_id, summary in rows[:5]:
+        if lines and sum(map(len,lines)) + len(summary) > 560:
+            break
+        lines.append(summary)
+        state["attention_cursor"] = event_id
+    if len(rows) > len(lines):
+        state["attention_page_end"] = page_end
         lines.append("Ask for another catch-up to hear more.")
+    else:
+        state.pop("attention_page_end",None)
     pending = state.get("pending")
     if pending:
         lines.append("Your " + pending["name"].replace("_"," ") + " is still waiting for your approval.")

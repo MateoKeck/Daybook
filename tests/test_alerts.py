@@ -64,6 +64,33 @@ class CatchupTests(unittest.TestCase):
             self.assertEqual(db.execute("SELECT lunch,catchup FROM alert_rules WHERE sid='main'").fetchone(),(0,0))
         self.model.assert_not_called()
 
+    def test_an_intervening_request_preserves_unread_pages(self):
+        with closing(sqlite3.connect(self.path)) as db, db:
+            for n in range(7):
+                alerts.record(db,"main",str(n),f"Update {n}.")
+        first = self.rt.turn("main","Catch me up")["messages"][-1]["content"]
+        self.assertIn("Update 4.",first)
+        self.rt.turn("main","Remember my favorite song is Respect.")
+        with closing(sqlite3.connect(self.path)) as db, db:
+            alerts.record(db,"main","latest","Brand new update.")
+        page = self.rt.voice("main","Catch me up")["spoken"]
+        self.assertIn("Update 5.",page)
+        self.assertIn("Update 6.",page)
+        self.assertNotIn("Brand new update",page)
+        self.assertIn("Brand new update",self.rt.voice("main","Catch me up")["spoken"])
+
+    def test_editing_a_queued_checkin_does_not_notify_twice(self):
+        identifier,_ = self.rt.follow.create("main","Sample follow-up",goal=True)
+        store = self.rt.follow
+        item = store.get("main",identifier)
+        item.update(status="waiting",due=1)
+        store.save("main",item)
+        self.assertTrue(store.attention("main",store.get("main",identifier),2))
+        queued = store.get("main",identifier)
+        store.edit("main",{"id":identifier,"revision":queued["revision"],"action":"continue","note":"Fixture note"})
+        with closing(sqlite3.connect(self.path)) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM alert_events").fetchone()[0],1)
+
     def test_followup_checkin_is_recorded_once_without_model(self):
         with patch.dict(os.environ,{"DAYBOOK_OLLAMA_MODEL":""}):
             identifier,_ = self.rt.follow.create("main","Confirm the fixture pickup",goal=True)
