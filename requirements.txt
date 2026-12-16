@@ -1,2 +1,3 @@
 google-auth-oauthlib>=1.2,<2
 caldav==2.0.1
+pywebpush==2.5.0

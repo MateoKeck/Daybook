@@ -13,6 +13,7 @@ from time import time
 from uuid import uuid4
 
 import email_tools
+import daybook_alerts
 
 GOAL = re.compile(r"^(?:own this until (?:it['’]s|it is) done|follow (?:through|up) on|track (?:this|a) goal)\s*[:,\-]?\s+(.+)$", re.I | re.S)
 
@@ -108,6 +109,9 @@ class Store:
         with closing(sqlite3.connect(self.path)) as db, db:
             if not self.update(db, sid, item):
                 raise ValueError("This item changed. Refresh it before continuing.")
+            if item["status"] == "queued" and item["reason"] in {"Matching email reply", "Scheduled check-in"}:
+                summary = (f'{item["reason"]} for your goal: {item["instruction"][:160]}.')
+                daybook_alerts.record(db, sid, f'follow:{item["id"]}:{item["revision"]}', summary, notify=True)
 
     def edit(self, sid, body):
         item = self.get(sid, body.get("id"))

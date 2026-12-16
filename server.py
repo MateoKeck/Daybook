@@ -412,6 +412,15 @@ class Handler(SimpleHTTPRequestHandler):
         return self.agent_reply(result)
 
     def api_get(self, path, params):
+        if path == "/api/alerts/lunch":
+            import alert_calendar
+            try:
+                return {"offer":alert_calendar.review_offer(self.server.agent.path,"main",params.get("id",[""])[0])}
+            except ValueError as exc:
+                raise Problem(str(exc),409) from exc
+        if path == "/api/alerts/config":
+            import daybook_alerts
+            return daybook_alerts.config(self.server.agent.path)
         if path == "/api/agent/item":
             try:
                 sid = params.get("session_id", ["main"])[0]
@@ -458,6 +467,12 @@ class Handler(SimpleHTTPRequestHandler):
         raise Problem("This endpoint was not found.", 404)
 
     def api_post(self, path, body):
+        if path.startswith("/api/alerts/"):
+            import daybook_alerts
+            try:
+                return daybook_alerts.device_request(self.server.agent.path, path.removeprefix("/api/alerts/"), body)
+            except ValueError as exc:
+                raise Problem(str(exc)) from exc
         if path == "/api/fitness/apple":
             import fitness
             try:
@@ -522,6 +537,8 @@ def main():
         server.agent.recover_saved_voice()
         from followthrough import start_worker
         stop_follow = start_worker(server.agent)
+        import daybook_alerts
+        stop_alerts = daybook_alerts.start_worker(server.agent.path)
         print(f"Open Daybook at http://localhost:{server.server_port}", flush=True)
         try:
             server.serve_forever()
@@ -529,6 +546,7 @@ def main():
             pass
         finally:
             stop_follow.set()
+            stop_alerts.set()
 
 
 if __name__ == "__main__":

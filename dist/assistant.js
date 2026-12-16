@@ -188,6 +188,32 @@ window.DaybookExtra = (() => {
     const billing=['ask_claude','ask_openai'].includes(action.name)?'<p>This sends the prompt below to the selected model and may incur API charges.</p>':'';
     return '<section class="dbx-permit" aria-label="Action approval"><small>Approval needed</small><h3>'+html(toolLabel(action.name))+'</h3>'+billing+'<pre>'+html(JSON.stringify(action.arguments,null,2))+'</pre><div class="dbx-controls">'+btn('Confirm','agent-confirm','primary','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+btn('Decline','agent-decline','','data-id="'+html(action.id)+'" '+(agentBusy||needsRefresh?'disabled':''))+'</div></section>';
   }
+  let reviewingLunch = false;
+  function lunchSuggestion(){
+    const offer=session?.lunch_offer;
+    if(!offer?.id)return '';
+    return '<section class="dbx-permit" aria-label="Lunch suggestion"><h3>Lunch suggestion</h3><p>'+
+      html(offer.summary)+'</p>'+btn('Review lunch block','lunch-review','','data-id="'+html(offer.id)+'" '+
+      (reviewingLunch||agentBusy||needsRefresh||session?.pending?'disabled':''))+'</section>';
+  }
+  async function reviewLunch(id){
+    if(reviewingLunch || agentBusy || needsRefresh || session?.pending || id!==session?.lunch_offer?.id)return;
+    reviewingLunch=true;
+    redrawChat();
+    try {
+      const {offer}=await api('alerts/lunch?id='+encodeURIComponent(id));
+      if(!inAssistant() || meeting || session?.pending)return;
+      if(!offer || offer.id!==id || session?.lunch_offer?.id!==id)throw Error('This lunch suggestion has changed. Refresh Assistant for the latest time.');
+      // Mac wall time labels and absolute instants can differ from this phone's time zone.
+      const offsetMinutes=Math.round((Date.parse(offer.date+'T'+offer.time+':00Z')-Date.parse(offer.start))/60000);
+      if(!Number.isFinite(offsetMinutes) || Math.abs(offsetMinutes)>14*60)throw Error('This lunch time could not be verified.');
+      const minutes=Math.abs(offsetMinutes);
+      const offset=(offsetMinutes<0?'-':'+')+String(Math.floor(minutes/60)).padStart(2,'0')+':'+String(minutes%60).padStart(2,'0');
+      eventForm({title:'Lunch',date:offer.date,time:offer.time,endDate:offer.endDate,endTime:offer.endTime,
+        provider:'local',scope:'Personal'},'create',offset);
+    }catch(error){notify(error.message);if(inAssistant())await readSession(true);}
+    finally{reviewingLunch=false;redrawChat();}
+  }
   let meeting=null;
   function openMeeting(event){
     if(event.readOnly){info(event.title,'<p>This occurrence is read-only. Open its calendar to edit it.</p>');return;}
@@ -276,9 +302,9 @@ window.DaybookExtra = (() => {
     return head('Assistant','Plan your day, capture a task, or prepare an action for approval.')+'<button type="button" class="dbx-btn day-link" data-nav="today">View Today</button>'+
       '<section class="dbx-card dbx-chat">'+(transcript.length?'<div class="dbx-messages" aria-label="Conversation">'+transcript.map(m=>'<div class="dbx-message '+(m.role==='user'?'mine':'')+'"><strong>'+(m.follow_reason?html(m.follow_reason):m.role==='user'?'You':'Daybook')+'</strong><p>'+richText(m.content??m.text)+'</p>'+newsLinks(m)+restaurantSearches(m)+amazonCards(m)+assistantHandoffs(m)+(m.spotify_handoff===true?'<a class="dbx-btn" href="https://open.spotify.com/" target="_blank" rel="noopener noreferrer">Open Spotify</a>':'')+(m.artifacts||[]).filter(a=>Number.isInteger(a.item)).map(a=>'<a class="dbx-btn" download href="/api/agent/artifact?session_id=main&amp;item='+a.item+'">Download '+html(a.filename)+'</a>').join('')+'</div>').join('')+'</div>':
       '<div class="dbx-welcome">'+icon('✳')+'<h2>What’s on your mind?</h2><p>Ask about today or give your assistant something to do.</p></div>')+
-      (tools?approvalBox():'')+follow.render(session?.follow_items||[])+
+      (tools?approvalBox()+lunchSuggestion():'')+follow.render(session?.follow_items||[])+
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
-      '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+'</div>'+
+      '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+btn('Catch me up','catch-up','',tools && (agentBusy||needsRefresh||session?.status==='busy')?'disabled':'')+btn('Check my setup','alert-setup')+'</div>'+
       (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
       (tools&&!details?btn('Refresh conversation','agent-refresh','',agentBusy?'disabled':''):'')+
       (!model?'<details class="dbx-permission"><summary>More actions</summary><div class="dbx-chips">'+Object.entries(handoffLabels).map(([k,v])=>btn(v,'handoff','','data-kind="'+k+'"')).join('')+'</div><p>To authorize a calendar request immediately, include the exact details. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.”</p></details>':'')+
@@ -296,11 +322,12 @@ window.DaybookExtra = (() => {
       needsRefresh=true;
     }finally{agentBusy=false;redrawChat();scheduleBusyRefresh();}
   }
+  const isCatchUp = text => /^(?:(?:hey )?jarvis[, ]+)?catch me up(?: since we last spoke)?[.!?]*$/i.test(text.trim());
   async function sendAgent(text){
     if(agentBusy||sending)return;
     await readSession();
     if(!inAssistant())return;
-    if(!session || needsRefresh || session.pending || session.status==='busy'){composerText=text;redrawChat();return;}
+    if(!session || needsRefresh || (session.pending && !isCatchUp(text)) || session.status==='busy'){composerText=text;redrawChat();return;}
     composerText='';
     await agentAction('turn',{text});
   }
@@ -433,6 +460,14 @@ window.DaybookExtra = (() => {
     if(/^(?:(?:show|give) me my |show my |my |what(?:[’']s| is) my )?fitness brief[?.!]?$/i.test(text)){
       composerText='';
       await fitnessBrief();return;
+    }
+    const alertCommand = /^(?:hey jarvis[, ]+|jarvis[, ]+)?(?:catch me up(?: since we last spoke)?|check my setup|(?:please )?send (?:me )?a test alert|stop (?:lunch alerts|calendar catch-up)|if a meeting (?:moves into|takes) my lunch break[, ]+let me know and find another open half hour)[.!?]*$/i.test(text);
+    if(alertCommand){
+      if(hasTools()){await sendAgent(text);return;}
+      composerText='';
+      history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:session?.messages.length||0});
+      reply('Open your Mac-backed Daybook to check changes, set up alerts, or teach the lunch rule. Check my setup has the private phone setup guide.');
+      render('assistant');return;
     }
     const personalCommand=!/^(?:what(?: is| are) my (?:agenda|schedule|day|tasks|to-dos|fitness brief))\b/i.test(text) && /^(?:(?:please )?remember (?:that )?my |(?:yes, )?remember that preference|i prefer .+ for (?:focus music|workout music|meeting length|writing style|reminder time)|forget my |what (?:do you remember about me|(?:is|are) my )|show my (?:saved preferences|preferences|social drafts|meeting notes)|(?:save|capture|read|show) (?:a |my |the )?(?:meeting note|social draft) )/i.test(text);
     const musicRequest=/^(?:please )?(?:play|put on|find)(?: me)? (.+?)(?: on spotify)?[.!]?$/i.exec(text);
@@ -573,11 +608,12 @@ window.DaybookExtra = (() => {
       notify(confirm?'Approval updated':'Request dismissed');db().render();
     }catch(e){notify(e.message);db().render();}
   }
-  function isoOffset(date,time) {
+  function isoOffset(date,time,fixedOffset) {
+    if(fixedOffset)return date+'T'+time+':00'+fixedOffset;
     const d = new Date(date+'T'+time+':00'), offset=-d.getTimezoneOffset(), sign=offset>=0?'+':'-';
     return date+'T'+time+':00'+sign+String(Math.floor(Math.abs(offset)/60)).padStart(2,'0')+':'+String(Math.abs(offset)%60).padStart(2,'0');
   }
-  async function submitCalendar({provider='local',operation='create',payload,preauthorized=false,requestId}) {
+  async function submitCalendar({provider='local',operation='create',payload,preauthorized=false,requestId,reviewOffset}) {
     let result;
     if(provider==='local'){
       const item={id:uid(),provider,operation,payload:{...payload},status:'pending',createdAt:new Date().toISOString()};
@@ -590,8 +626,8 @@ window.DaybookExtra = (() => {
       if(operation!=='create'){action.id=payload.id;if(payload.etag)action.etag=payload.etag;}
       if(operation!=='delete'){
         action.allDay=!!payload.allDay;
-        action.start=payload.allDay?payload.date:isoOffset(payload.date,payload.time);
-        action.end=payload.allDay?payload.endDate:isoOffset(payload.endDate||payload.date,payload.endTime);
+        action.start=payload.allDay?payload.date:isoOffset(payload.date,payload.time,reviewOffset);
+        action.end=payload.allDay?payload.endDate:isoOffset(payload.endDate||payload.date,payload.endTime,reviewOffset);
       }
       result=await api('actions','POST',action);remoteRows=[result,...remoteRows.filter(r=>r.id!==result.id)];
     }
@@ -604,7 +640,7 @@ window.DaybookExtra = (() => {
     document.body.append(d);d.querySelector('.dbx-close').onclick=()=>d.close();d.onclose=()=>d.remove();
     d.querySelector('form').onsubmit=async e=>{e.preventDefault();const button=e.submitter;button.disabled=true;try{await submit(new FormData(e.target));d.close();}catch(err){d.querySelector('.dbx-error').textContent=err.message;}finally{button.disabled=false;}};d.showModal();return d;
   }
-  function eventForm(event={},operation) {
+  function eventForm(event={},operation,reviewOffset) {
     event=event||{};operation=operation||(event.id?'update':'create');
     const provider=event.provider||event.calendar||'local', isDelete=operation==='delete', frozen=operation!=='create';
     const remoteStart=event.start?new Date(event.start):null, remoteEnd=event.end?new Date(event.end):null;
@@ -614,8 +650,9 @@ window.DaybookExtra = (() => {
     const defaultEnd=!event.endTime&&!remoteEnd&&time<'23:30'?new Date(new Date(date+'T'+time+':00').getTime()+30*60000).toTimeString().slice(0,5):end;
     const options=[{id:'local',name:'Daybook (on this device)'},...connected()];if(!options.some(o=>o.id===provider))options.push({id:provider,name:provider});
     const title=labels[operation];const body=isDelete?'<p>Remove <strong>'+html(event.title)+'</strong> on '+html(date)+' from '+html(provider)+'?</p>':
+      (reviewOffset?'<p>Availability checked when you opened this draft. Review the times (UTC'+html(reviewOffset)+') and choose a calendar before submitting.</p>':'')+
       field('Event title',inp('title',event.title,'text','required maxlength="240"'))+field('Calendar','<select name="provider" '+(frozen?'disabled':'')+'>'+options.map(o=>opt(o.id,o.name,o.id===provider)).join('')+'</select>')+
-      field('Start date',inp('date',date,'date','required'))+ (event.allDay?field('End date (exclusive)',inp('endDate',event.end?.slice(0,10)||date,'date','required')):'<div class="dbx-fields">'+field('Starts',inp('time',time,'time','required'))+field('Ends',inp('endTime',defaultEnd,'time','required'))+'</div>'+field('End date',inp('endDate',remoteEnd?localDate(remoteEnd):date,'date','required')))+
+      field('Start date',inp('date',date,'date','required'))+ (event.allDay?field('End date (exclusive)',inp('endDate',event.end?.slice(0,10)||date,'date','required')):'<div class="dbx-fields">'+field('Starts',inp('time',time,'time','required'))+field('Ends',inp('endTime',defaultEnd,'time','required'))+'</div>'+field('End date',inp('endDate',event.endDate||(remoteEnd?localDate(remoteEnd):date),'date','required')))+
       field('Area','<select name="scope">'+opt('Personal','Personal',event.scope!=='Work')+opt('Work','Work',event.scope==='Work')+'</select>');
     const requestId=typeof crypto.randomUUID==='function'?crypto.randomUUID():('request_'+uid());let submitted='';
     const d=modal(title,body+'<label class="dbx-check"><input type="checkbox" name="authorized"> Authorize this exact change now</label><button class="dbx-btn primary" type="submit">Send for approval</button>',async data=>{
@@ -630,7 +667,7 @@ window.DaybookExtra = (() => {
       const signature=JSON.stringify([chosen,operation,payload,value.authorized]);
       if(submitted&&submitted!==signature)throw Error('Close this form and start a new request to change the details.');
       submitted=signature;
-      await submitCalendar({provider:chosen,operation,payload,preauthorized:value.authorized==='on',requestId});
+      await submitCalendar({provider:chosen,operation,payload,preauthorized:value.authorized==='on',requestId,reviewOffset});
     });
     if(operation==='update'){
       const remove=document.createElement('button');remove.type='button';remove.className='dbx-btn';remove.textContent='Remove event';
@@ -661,7 +698,7 @@ window.DaybookExtra = (() => {
       '<div class="dbx-row dbx-group"><h2>Apps & agents</h2>'+btn('Add link','add-agent')+'</div>'+ (list('agents').length?list('agents').map(a=>'<section class="dbx-card dbx-row"><div class="dbx-logo">↗</div><div class="dbx-fill"><h3>'+html(a.name)+'</h3><p>'+html(a.description||safeLink(a.url))+'</p></div><a class="dbx-btn" href="'+html(safeLink(a.url))+'" target="_blank" rel="noopener noreferrer">Open</a>'+btn('Remove','remove-agent','','data-id="'+html(a.id)+'"')+'</section>').join(''):'<div class="dbx-card"><p>Add a shortcut to an agent, fitness tracker, or another app you use.</p></div>');
   }
   function info(title,markup){
-    const d=document.createElement('dialog');d.className='dbx-dialog';d.setAttribute('aria-label',title);d.innerHTML='<div class="dbx-form"><div class="dbx-row"><h2>'+html(title)+'</h2><button class="dbx-close" aria-label="Close">×</button></div>'+markup+'</div>';document.body.append(d);d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();
+    const d=document.createElement('dialog');d.className='dbx-dialog';d.setAttribute('aria-label',title);d.innerHTML='<div class="dbx-form"><div class="dbx-row"><h2>'+html(title)+'</h2><button class="dbx-close" aria-label="Close">×</button></div>'+markup+'</div>';document.body.append(d);d.querySelector('button').onclick=()=>d.close();d.onclose=()=>d.remove();d.showModal();return d;
   }
   function setup(id){
     const google=id==='google';
@@ -695,6 +732,9 @@ window.DaybookExtra = (() => {
       if(action.startsWith('follow-') || action==='share-new'){
         follow.act(action,b.dataset.id,session?.follow_items||[]).catch(e=>notify(e.message));return;
       }
+      if(action==='lunch-review'){void reviewLunch(b.dataset.id);return;}
+      if(action==='alert-setup'){window.DaybookAlerts.open({api,connected:hasTools,info,html,btn});return;}
+      if(action==='catch-up'){void handleRequest('Catch me up since we last spoke');return;}
       if(action==='meeting-confirm')void confirmMeeting(b);
       if(action==='meeting-back' && !meeting?.submitting)leaveMeeting();
       if(action==='meeting-status'){meeting=null;nav('approvals');}

@@ -46,6 +46,7 @@ To keep working on a goal across days, say **“Own this until it’s done: Arra
 | What you want to do | Setup and limits |
 |---|---|
 | Use the same workspace on your phone and computer | [Private phone setup](PHONE.md). The computer hosts the workspace and must stay awake. |
+| Receive private alerts and catch up | [Phone alerts and catch-up](ALERTS.md). Check setup, try a test push, or teach a lunch conflict rule. |
 | Speak a request to Siri | [iPhone and Apple Watch shortcut](WATCH.md). The shortcut posts to the same conversation and reads the reply. Your device needs to reach the private server. |
 | Ask Claude, ChatGPT, or Muse | [Assistant connections](ASSISTANTS.md). Prepare a prompt for your personal app immediately. Optional Claude and OpenAI API connections return answers in this conversation after approval. |
 | Combine work and personal calendars | [Google and Apple iCloud Calendar](CALENDARS.md). Choose one calendar per provider. Local events work immediately. |
