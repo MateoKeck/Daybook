@@ -515,3 +515,14 @@ test('workday questions reach the Mac with the local model off', async () => {
     assert.ok(f.requests.every(r=>!r.route.endsWith('/decide')));
   }
 });
+
+test('a pending approval explains why a focus search cannot start with the model off', async () => {
+  const f=fixture();
+  f.render();
+  await f.deliver('approval_required',[],{id:'fixture-approval',name:'email_send',arguments:{}});
+  f.status.assistant={enabled:false};
+  f.ask('Find me 30 minutes to focus');
+  await new Promise(setImmediate);
+  assert.ok(f.toasts.some(message=>message.includes('Review the pending action first')));
+  assert.ok(f.requests.every(r=>r.method!=='POST'));
+});

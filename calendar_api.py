@@ -23,7 +23,10 @@ GOOGLE_URL = "https://www.googleapis.com/calendar/v3/calendars/"
 
 def _read(name):
     path = CONFIG / name
-    return json.loads(path.read_text()) if path.exists() else {}
+    value = json.loads(path.read_text()) if path.exists() else {}
+    if not isinstance(value, dict):
+        raise ValueError("The calendar configuration must be a JSON object.")
+    return value
 
 
 def _write(name, value):

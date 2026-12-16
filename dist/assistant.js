@@ -325,12 +325,15 @@ window.DaybookExtra = (() => {
   const isCatchUp = text => /^(?:(?:hey )?jarvis[, ]+)?catch me up(?: since we last spoke)?[.!?]*$/i.test(text.trim());
   const workPhrase = text => text.toLowerCase().trim().replace(/[.!?]+$/, '').replace(/,/g,' ').replace(/\s+/g,' ').replace(/^(?:(?:hey )?jarvis )?(?:please )?/,'');
   const recapQuestion = text => /^(?:where were we|pick up where i left off|what(?: is|'s) waiting on me|what (?:did i finish|have i finished))$/.test(workPhrase(text));
-  const planningQuestion = text => /^(?:brief me (?:for|before) my next meeting|get me ready for my next meeting|find (?:me )?\d{1,3} minutes (?:to focus|of focus time)(?: today| tomorrow)?)$/.test(workPhrase(text));
+  const planningQuestion = text => /^(?:brief me (?:for|before) my next meeting|get me ready for my next meeting|find (?:me )?[0-9]+ minutes (?:to focus|of focus time)(?: today| tomorrow)?)$/.test(workPhrase(text));
   async function sendAgent(text){
     if(agentBusy||sending)return;
     await readSession();
     if(!inAssistant())return;
-    if(!session || needsRefresh || (session.pending && !isCatchUp(text) && !recapQuestion(text)) || session.status==='busy'){composerText=text;redrawChat();return;}
+    if(session?.pending && !isCatchUp(text) && !recapQuestion(text)){
+      composerText=text;redrawChat();notify('Review the pending action first, or ask “Where were we?”');return;
+    }
+    if(!session || needsRefresh || session.status==='busy'){composerText=text;redrawChat();return;}
     composerText='';
     await agentAction('turn',{text});
   }
@@ -461,7 +464,7 @@ window.DaybookExtra = (() => {
     stopDictation();
     text=text.trim();pendingText='';
     if(/^(?:take me (?:for|on) a test drive|start (?:the |a )?test drive)$/.test(workPhrase(text))){location.assign('practice.html');return;}
-    if(agentEnabled() && session?.pending && !recapQuestion(text) && !isCatchUp(text)){notify('Review the pending action first, or ask “Where were we?”');return;}
+    if(hasTools() && session?.pending && !recapQuestion(text) && !isCatchUp(text)){notify('Review the pending action first, or ask “Where were we?”');return;}
     if(recapQuestion(text)||planningQuestion(text)){
       if(hasTools()){await sendAgent(text);return;}
       composerText='';

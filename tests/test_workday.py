@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 from zoneinfo import ZoneInfo
@@ -51,6 +52,9 @@ class WorkdayTests(unittest.TestCase):
             return {"role":"tool","tool_name":"email_send","outcome":outcome,"content":json.dumps(receipt)}
         good = {"status":"accepted_by_smtp","subject":"A fixture"}
         self.assertIn("Mail server accepted",workday.completed(tool("completed",good)))
+        large = {"history":[]}
+        AgentRuntime._tool_result(large, "task_complete", {"status":"completed", "item":{"body":"x"*35000}}, "completed")
+        self.assertEqual(workday.completed(large["history"][0]), "Completed action: task complete")
         for bad in [tool("failed",good),tool("completed",{"status":"uncertain"}),tool("draft",good),
                     {"role":"assistant","content":"I sent it."}]:
             self.assertIsNone(workday.completed(bad))
@@ -71,6 +75,8 @@ class WorkdayTests(unittest.TestCase):
             self.assertNotIn("Unrelated",prep)
             sources["google"]["collision"]=(start,start+60,False,"Planning")
             self.assertIn("overlap",workday.brief(self.path,state,"Get me ready for my next meeting",self.now))
+            sources["daybook"]["prior-away"]=(start-2*86400,start-86400,True,"Past all-day entry")
+            self.assertIn("11:10 AM",workday.brief(self.path,state,"Find 30 minutes to focus",self.now))
             sources["daybook"]["away"]=(start-3600,start+86400,True,"Away")
             self.assertIn("couldn’t find",workday.brief(self.path,state,"Find 30 minutes of focus time",self.now))
         with patch("alert_calendar._read_sources",return_value=({},False,set())):
@@ -83,7 +89,39 @@ class WorkdayTests(unittest.TestCase):
             self.assertIn("09:00 to 09:45",view["messages"][-1]["content"])
             self.assertIsNone(view["pending"])
             self.assertEqual(reads.call_args.args[2]-reads.call_args.args[1],timedelta(days=1))
-            invalid = self.rt.turn("main","Find me 0 minutes to focus")
-            self.assertIn("5 to 180",invalid["messages"][-1]["content"])
+            for duration in ["0", "1000", "9" * 4500]:
+                invalid = self.rt.turn("main",f"Find me {duration} minutes to focus")
+                self.assertIn("5 to 180",invalid["messages"][-1]["content"])
             self.assertEqual(reads.call_count,1)
         self.model.assert_not_called()
+
+    def test_malformed_provider_config_prevents_free_time_claim(self):
+        with patch("calendar_api.CONFIG",self.path.parent):
+            for name in ["google-token.json", "apple.json"]:
+                config = self.path.with_name(name)
+                config.write_text("[]")
+                try:
+                    view = self.rt.turn("main","Brief me for my next meeting")
+                    self.assertIn("couldn’t verify",view["messages"][-1]["content"])
+                    self.assertEqual(view["status"], "ready")
+                finally:
+                    config.unlink()
+
+    def test_slow_provider_releases_conversation_within_deadline(self):
+        release = Event()
+        finished = Event()
+        def slow(*args):
+            try:
+                release.wait(3)
+                return {}, False, set()
+            finally:
+                finished.set()
+        try:
+            with patch("workday._CALENDAR_TIMEOUT",0.02), patch("alert_calendar._read_sources",side_effect=slow):
+                view=self.rt.turn("main","Find me 30 minutes to focus")
+                self.assertFalse(finished.is_set())
+                self.assertEqual(view["status"],"ready")
+                self.assertIn("couldn’t verify",view["messages"][-1]["content"])
+        finally:
+            release.set()
+            self.assertTrue(finished.wait(2))

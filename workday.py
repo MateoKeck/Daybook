@@ -1,8 +1,10 @@
 """Read-only workday questions, grounded in the owner's session and calendar."""
+from concurrent.futures import Future, TimeoutError as ReadTimeout
 from datetime import datetime, timedelta
 import json
 from math import ceil
 import re
+from threading import BoundedSemaphore, Thread
 
 import alert_calendar
 
@@ -16,7 +18,36 @@ RECAP = {"where were we": "resume", "pick up where i left off": "resume",
          "what is waiting on me": "resume", "what's waiting on me": "resume",
          "what did i finish": "finished", "what have i finished": "finished"}
 MEETING = {"brief me for my next meeting", "brief me before my next meeting", "get me ready for my next meeting"}
-FOCUS = re.compile(r"find (?:me )?(\d{1,3}) minutes (?:to focus|of focus time)(?: (today|tomorrow))?")
+FOCUS = re.compile(r"find (?:me )?([0-9]+) minutes (?:to focus|of focus time)(?: (today|tomorrow))?")
+
+
+# A stalled provider must not hold the conversation lock or spawn an unlimited backlog.
+_CALENDAR_READS = BoundedSemaphore(2)
+_CALENDAR_TIMEOUT = 12
+
+
+def _calendar_snapshot(path, day, upper, zone):
+    if not _CALENDAR_READS.acquire(blocking=False):
+        return {}, False, set()
+    result = Future()
+
+    def read():
+        try:
+            result.set_result(alert_calendar._read_sources(path, day, upper, zone))
+        except Exception as exc:
+            result.set_exception(exc)
+        finally:
+            _CALENDAR_READS.release()
+
+    try:
+        Thread(target=read, daemon=True, name="daybook-workday-read").start()
+    except RuntimeError:
+        _CALENDAR_READS.release()
+        return {}, False, set()
+    try:
+        return result.result(timeout=_CALENDAR_TIMEOUT)
+    except ReadTimeout:
+        return {}, False, set()
 
 
 def brief(path, state, text, now=None):
@@ -24,12 +55,15 @@ def brief(path, state, text, now=None):
     focus = FOCUS.fullmatch(command)
     if not focus and command not in MEETING:
         return None
-    if focus and not 5 <= int(focus[1]) <= 180:
-        return "Choose a focus block of 5 to 180 minutes."
+    if focus:
+        digits = focus[1].lstrip("0") or "0"
+        if len(digits) > 3 or not 5 <= int(digits) <= 180:
+            return "Choose a focus block of 5 to 180 minutes."
+        minutes = int(digits)
     clock, zone = alert_calendar._clock(now)
     day = clock.date() + timedelta(days=int(bool(focus and focus[2] == "tomorrow")))
     upper = day + timedelta(days=1 if focus else 7)
-    sources, complete, _ = alert_calendar._read_sources(path, day, upper, zone)
+    sources, complete, _ = _calendar_snapshot(path, day, upper, zone)
     if not complete:
         return "I couldn’t verify every configured calendar. Check the calendar connections and ask again."
     events = sorted(event for source in sources.values() for event in source.values())
@@ -37,7 +71,7 @@ def brief(path, state, text, now=None):
     # Provider reads can take time. Recheck the clock before suggesting a slot.
     clock, _ = alert_calendar._clock(now)
     if focus:
-        duration = int(focus[1]) * 60
+        duration = minutes * 60
         start = max(alert_calendar._wall(day, 9, zone), ceil(clock.timestamp() / 60) * 60)
         end = alert_calendar._wall(day, 18, zone)
         for a, b, _, _ in events:
@@ -46,7 +80,7 @@ def brief(path, state, text, now=None):
             if b > start:
                 start = ceil(b / 60) * 60
         if start + duration > end:
-            return f"I couldn’t find {focus[1]} open minutes between 9 AM and 6 PM on {day:%b %d}. {scope}"
+            return f"I couldn’t find {minutes} open minutes between 9 AM and 6 PM on {day:%b %d}. {scope}"
         finish = datetime.fromtimestamp(start + duration, zone).strftime("%I:%M %p")
         suggestion = datetime.fromtimestamp(start, zone)
         return (f"{alert_calendar._when(start, zone)} to {finish} is open for focus. {scope} "
@@ -76,6 +110,8 @@ def completed(message):
         return None
     if not isinstance(receipt, dict) or receipt.get("error"):
         return None
+    if receipt.get("truncated") is True and isinstance(name, str):
+        return "Completed action: " + name.replace("_", " ")
     if name == "task_create" and isinstance(receipt.get("task"), dict) and isinstance(receipt["task"].get("title"), str):
         return "Added task: " + receipt["task"]["title"]
     labels = {"task_complete": "Completed task", "task_reschedule": "Rescheduled task",

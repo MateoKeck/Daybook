@@ -47,4 +47,6 @@ On the Mac-backed Assistant or through the Ask Daybook shortcut, try these in yo
 - **“Brief me for my next meeting.”** Hear the next timed calendar entry in the next seven calendar days and an excerpt from a Daybook meeting note with a matching title. Simultaneous entries are called out.
 - **“Find me 30 minutes to focus tomorrow.”** Choose 5–180 minutes today or tomorrow. Daybook checks the local calendar and configured Google and Apple calendars between 9 AM and 6 PM in your Daybook time zone. It gives you an opening and the exact time to request if you want to schedule it.
 
+Finish or decline a pending approval before starting a meeting brief or a focus search. Both recap questions remain available during review. Focus searches treat all-day calendar entries as occupied for their full date range, even when the entry is informational.
+
 These questions work without an LLM API key. Calendar reads require access to any calendars you’ve configured. The practice day uses fictional data throughout.
