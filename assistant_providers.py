@@ -39,6 +39,8 @@ def definitions():
 
 def directed_call(text, catalog):
     """Only direct an explicitly addressed user message; ordinary turns still use the local model."""
+    if re.search(r"\band\s+(?:then\s+)?(?:ask|have)\s+(?:Claude|ChatGPT|Muse|my agent)\b", text, re.I):
+        return None  # Let the planner separate independently addressed prompts.
     addressed = re.fullmatch(r"ask my agent\s+(.+)", text.strip(), re.I | re.S)
     if addressed:
         # A longer registered name can contain the word "to" or another agent's name.

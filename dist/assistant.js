@@ -306,6 +306,13 @@ window.DaybookExtra = (() => {
       (details?'<div class="dbx-status" role="status"><p>'+html(details)+'</p>'+btn('Refresh status','agent-refresh','',agentBusy?'disabled':'')+(['busy','model_error','model_unavailable'].includes(session?.status)&&!needsRefresh?btn('Resume turn','agent-resume','',agentBusy?'disabled':''):'')+'</div>':'')+
       '<div class="dbx-chips">'+[['My day','What is on my schedule today?'],['Add a reminder','Remind me to '],['Plan an event','Schedule ']].map(([label,value])=>btn(label,'example','', 'data-value="'+html(value)+'"')).join('')+btn('Catch me up','catch-up','',tools && (agentBusy||needsRefresh||session?.status==='busy')?'disabled':'')+btn('Check my setup','alert-setup')+'<a class="dbx-btn" href="practice.html">Take a test drive</a>'+(tools?btn('Where were we?','recap'):'')+'</div>'+
       (tools?btn('Choose an action','agent-tool','',locked?'disabled':''):'')+
+      '<details class="dbx-permission"><summary>Try asking Daybook</summary><div class="dbx-chips">'+[
+        ['Replan my day','My day just changed. Help me fit these priorities before '],
+        ['Coordinate agents','Coordinate agents: Claude: Suggest two dinner menus | ChatGPT: Suggest two vegetarian alternatives'],
+        ['Debrief a meeting','Debrief my meeting. I promised to '],
+        ['Plan a departure','Get me out the door. I need to arrive at '],
+        ['Remember a decision','Remember this decision. I chose ']
+      ].map(([label,value])=>btn(label,'example','','data-value="'+html(value)+'"')).join('')+'</div></details>'+
       (tools&&!details?btn('Refresh conversation','agent-refresh','',agentBusy?'disabled':''):'')+
       (!model?'<details class="dbx-permission"><summary>More actions</summary><div class="dbx-chips">'+Object.entries(handoffLabels).map(([k,v])=>btn(v,'handoff','','data-kind="'+k+'"')).join('')+'</div><p>To authorize a calendar request immediately, include the exact details. For example, “Schedule lunch on '+addDays(1)+' from 12:00 to 13:00 on my local calendar, go ahead.”</p></details>':'')+
       '<form class="dbx-compose" id="dbx-compose"><label class="dbx-field">Your request<textarea name="text" required maxlength="4000" placeholder="What would you like to get done?">'+html(composerText)+'</textarea></label><div class="dbx-sendrow">'+btn(dictation?'Listening…':'Dictate','dictate','','aria-pressed="'+!!dictation+'"')+'<button type="submit" class="dbx-btn primary" '+(sending||agentBusy||model&&(needsRefresh||session?.status==='busy')?'disabled':'')+'>'+ (sending||agentBusy?'Working…':'Send request')+'</button></div></form></section>';
@@ -465,7 +472,8 @@ window.DaybookExtra = (() => {
     text=text.trim();pendingText='';
     if(/^(?:take me (?:for|on) a test drive|start (?:the |a )?test drive)$/.test(workPhrase(text))){location.assign('practice.html');return;}
     if(hasTools() && session?.pending && !recapQuestion(text) && !isCatchUp(text)){notify('Review the pending action first, or ask “Where were we?”');return;}
-    if(recapQuestion(text)||planningQuestion(text)){
+    const dailyRequest=/^(?:(?:hey )?jarvis[, ]+)?(?:my day just changed|replan my day|(?:meeting )?debrief\b|get me out the door|(?:save|remember) (?:this |my |a )?decision\b|show my (?:decisions|nudges)|(?:why|what) did i decide about|(?:show|read) (?:my |the )?debrief for|coordinate agents\s*:|ask my agents\s*:)/i.test(text);
+    if(recapQuestion(text)||planningQuestion(text)||dailyRequest){
       if(hasTools()){await sendAgent(text);return;}
       composerText='';
       history().push({role:'user',text,time:new Date().toISOString(),afterServerMessages:0});

@@ -26,13 +26,13 @@ def initialize(db):
     """)
 
 
-def record(db, sid, key, summary, notify=False):
+def record(db, sid, key, summary, notify=False, expires=None):
     now = time()
     inserted = db.execute("INSERT OR IGNORE INTO alert_events(sid,source_key,summary,created) VALUES(?,?,?,?)",
                           (sid, key, summary, now))
     if inserted.rowcount and notify and sid == "main":
         db.execute("INSERT INTO push_queue(event,endpoint,kind,available,expires) "
-                   "SELECT ?,endpoint,'activity',?,? FROM push_devices", (inserted.lastrowid, now, now+3600))
+                   "SELECT ?,endpoint,'activity',?,? FROM push_devices", (inserted.lastrowid, now, min(now+3600,expires) if expires is not None else now+3600))
 
 
 def push_contact():
@@ -151,7 +151,7 @@ def device_request(path, operation, body):
         return {"message":queue_test(db,endpoint)}
 
 
-def deliver(subscription, private, kind, tag):
+def deliver(subscription, private, kind, tag, ttl=300):
     import requests
     from pywebpush import WebPushException, webpush
     class PushSession(requests.Session):
@@ -161,7 +161,7 @@ def deliver(subscription, private, kind, tag):
         with PushSession() as session:
             response = webpush(subscription, json.dumps({"kind":kind,"tag":tag}),
                                vapid_private_key=private, vapid_claims={"sub":push_contact()},
-                               ttl=300, timeout=8, requests_session=session)
+                               ttl=ttl, timeout=8, requests_session=session)
             return response.status_code
     except WebPushException as exc:
         return exc.status_code or 503
@@ -177,16 +177,17 @@ def dispatch(path):
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("DELETE FROM push_queue WHERE expires<=?", (now,))
-        row = db.execute("SELECT q.id,q.kind,q.attempts,d.subscription FROM push_queue q "
+        row = db.execute("SELECT q.id,q.kind,q.attempts,d.subscription,q.expires FROM push_queue q "
                          "JOIN push_devices d USING(endpoint) WHERE q.available<=? ORDER BY q.id LIMIT 1",
                          (now,)).fetchone()
         if not row:
             return False
-        key, kind, attempts, stored = row
+        key, kind, attempts, stored, expires = row
         db.execute("UPDATE push_queue SET available=?,claim=?,attempts=attempts+1 WHERE id=?", (now+60,claim,key))
         private = identity(db)[0]
     sub = json.loads(stored)
-    status = deliver(sub, private, kind, f"daybook-{kind}-{key}")
+    remaining = expires - time()
+    status = deliver(sub, private, kind, f"daybook-{kind}-{key}", ttl=min(300, int(remaining))) if remaining > 0 else 204
     with closing(sqlite3.connect(path)) as db, db:
         db.execute("BEGIN IMMEDIATE")
         if not db.execute("SELECT 1 FROM push_queue WHERE id=? AND claim=?", (key,claim)).fetchone():
@@ -305,6 +306,11 @@ def start_worker(path):
     def notifications():
         import logging
         while not stop.is_set():
+            try:
+                from assistant_records import fire_due
+                fire_due(path)
+            except Exception:
+                logging.getLogger(__name__).warning("Scheduled reminder check could not finish.")
             try:
                 sent = dispatch(path)
             except Exception:

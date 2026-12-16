@@ -526,3 +526,21 @@ test('a pending approval explains why a focus search cannot start with the model
   assert.ok(f.toasts.some(message=>message.includes('Review the pending action first')));
   assert.ok(f.requests.every(r=>r.method!=='POST'));
 });
+
+test('daily assistant starters and saved records use the shared Mac conversation', async () => {
+  for (const text of ['My day just changed. Help me replan.', 'Debrief my meeting.',
+    'Coordinate agents: Claude: Compare samples | ChatGPT: Suggest options',
+    'Get me out the door by five.', 'Remember this decision.', 'Show my decisions',
+    'Show my debrief for Fixture kickoff', 'Show my nudges']) {
+    const f = fixture();
+    f.render();
+    await f.deliver('ready');
+    assert.match(f.pane.innerHTML, /Try asking Daybook/);
+    f.status.assistant = {enabled:false};
+    f.ask(text);
+    await new Promise(setImmediate);
+    const post = f.requests.find(r => r.method === 'POST');
+    assert.equal(post?.route, '/api/agent/turn', text);
+    assert.equal(JSON.parse(post.body).text, text);
+  }
+});

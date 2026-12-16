@@ -4,6 +4,8 @@ A personal executive assistant you can run on your own computer and use from you
 
 Try [teachable routines, personal preferences, music, voice news, meeting notes, social drafts and Mac commands](PERSONAL.md).
 
+You can also replan a busy day, coordinate agents, debrief a meeting, plan a departure, or remember a decision. [Five requests to try on your phone](PERSONAL.md#five-things-to-try-in-assistant).
+
 ## Start
 
 With Python 3.10 or newer:
