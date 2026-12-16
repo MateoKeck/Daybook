@@ -72,6 +72,20 @@ class _NoRedirect(HTTPRedirectHandler):
         return None
 
 
+def _usage_note(name, usage):
+    """Format only provider-reported token counts. Keep the answer usable without them."""
+    if not isinstance(usage, dict):
+        return ""
+    inputs = [usage.get("input_tokens")]
+    if name == "ask_claude":
+        # Anthropic counts cache reads and writes separately from uncached input.
+        inputs.extend(usage.get(key, 0) for key in ("cache_read_input_tokens", "cache_creation_input_tokens"))
+    outputs = usage.get("output_tokens")
+    if any(type(n) is not int or n < 0 or n > 2**53 - 1 for n in [*inputs, outputs]):
+        return ""
+    return f"Provider usage: {sum(inputs):,} input tokens, {outputs:,} output tokens."
+
+
 def execute(name, args):
     definition = next((d for d in definitions() if d["name"] == name), None)
     if not definition:
@@ -110,10 +124,15 @@ def execute(name, args):
                   for b in item.get("content", []) if b.get("type") == "output_text"]
         incomplete = data["status"] == "incomplete"
     answer = "\n".join(b["text"] for b in blocks if isinstance(b.get("text"), str)).strip()
+    usage_note = _usage_note(name, data.get("usage"))
     if not answer:
-        return {"error": f"{VENDOR_NAMES[vendor]} returned no text answer. The API request may have been billed."}
-    return {"status": "answered", "provider": VENDOR_NAMES[vendor], "model": model, "answer": answer[:10000],
-            "partial": incomplete or len(answer) > 10000}
+        result = {"error": f"{VENDOR_NAMES[vendor]} returned no text answer. The API request may have been billed."}
+    else:
+        result = {"status": "answered", "provider": VENDOR_NAMES[vendor], "model": model, "answer": answer[:10000],
+                  "partial": incomplete or len(answer) > 10000}
+    if usage_note:
+        result["usage_note"] = usage_note
+    return result
 
 
 def direct_reply(message):
@@ -123,7 +142,9 @@ def direct_reply(message):
         return f"Your request for {result['assistant']} is ready. Open Assistant on your phone to copy it and send it in the app."
     if result.get("status") == "answered":
         ending = "\n\nPartial answer." if result["partial"] else ""
-        return f"{result['provider']} ({result['model']}):\n{result['answer']}{ending}"
-    if result.get("status") == "declined":
+        reply = f"{result['provider']} ({result['model']}):\n{result['answer']}{ending}"
+    elif result.get("status") == "declined":
         return "Kept your request in Daybook."
-    return result.get("error", "Open Assistant to check the request.")
+    else:
+        reply = result.get("error", "Open Assistant to check the request.")
+    return reply + ("\n\n" + result["usage_note"] if result.get("usage_note") else "")
